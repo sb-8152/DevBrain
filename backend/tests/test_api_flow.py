@@ -117,6 +117,49 @@ def test_unknown_requirement_is_rejected_honestly_by_stub_runtime(client):
     assert "offline stub" in (run2["error"] or "")
 
 
+def test_reject_requires_reason_and_rerun_carries_feedback(client):
+    feature = _feature(client, "RH-1001")
+    instance = _create_brain(client, feature["id"])
+    instance_id = instance["id"]
+    run1 = _run(
+        client,
+        instance_id,
+        "REQUIREMENT_DESCRIPTION",
+        DELIVERY,
+        {"content": "预约挂号展示优先标识。"},
+    )
+    empty_comment = client.post(
+        f"/api/stage-runs/{run1['id']}/reject",
+        headers=DELIVERY,
+        json={"comment": "   "},
+    )
+    assert empty_comment.status_code == 400
+    rejected_response = client.post(
+        f"/api/stage-runs/{run1['id']}/reject",
+        headers=DELIVERY,
+        json={"comment": "请补充复诊提醒范围。"},
+    )
+    assert rejected_response.status_code == 200, rejected_response.text
+    rejected = rejected_response.json()
+    assert rejected["status"] == "REJECTED"
+    assert rejected["approval"]["status"] == "REJECTED"
+    assert rejected["approval"]["comment"] == "请补充复诊提醒范围。"
+    assert rejected["approval"]["approver"]["name"] == "delivery"
+
+    run2 = _run(
+        client,
+        instance_id,
+        "REQUIREMENT_DESCRIPTION",
+        DELIVERY,
+        {"content": "预约挂号展示优先标识，并补充复诊提醒范围。"},
+    )
+    assert run2["run_no"] == 2
+    assert run2["status"] == "AWAITING_CONFIRMATION"
+    assert run2["feedback"] == "请补充复诊提醒范围。"
+    confirmed = _confirm(client, run2["id"], DELIVERY)
+    assert confirmed["run"]["status"] == "CONFIRMED"
+
+
 def test_end_to_end_dual_space_human_approval(client):
     feature = _feature(client, "RH-1001")
     region_id = find_region_id(client)
@@ -184,6 +227,7 @@ def test_end_to_end_dual_space_human_approval(client):
     rd_trace = client.get(f"/api/stage-runs/{run2['id']}", headers=DEV).json()
     assert rd_trace["trace_redacted"] is False
     assert any(event["type"] == "SYSTEM_PROMPT" for event in rd_trace["trace_events"])
+    assert any(event["type"] == "REASONING" for event in rd_trace["trace_events"])
     assert rd_trace["prompt_tokens"] > 0
     assert rd_trace["token_source"] == "estimated"
 
@@ -322,6 +366,14 @@ def test_end_to_end_dual_space_human_approval(client):
     chosen = next(item for item in new_options if item["id"] == non_recommended["id"])
     assert chosen["recommended"] is True
     assert new_run["preferred_option_id"] == non_recommended["id"]
+
+    # Delivery keeps a neutral instance status after handoff, while R&D still
+    # sees that a stage is waiting for confirmation.
+    rd_final = client.get(f"/api/instances/{instance_id}", headers=DEV).json()
+    delivery_final = client.get(f"/api/instances/{instance_id}", headers=DELIVERY).json()
+    assert rd_final["status"] == "WAITING_CONFIRMATION"
+    assert delivery_final["status"] == "ACTIVE"
+    assert delivery_final["handed_to_rd"] is True
 
 
 def find_region_id(client):

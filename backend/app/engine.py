@@ -945,10 +945,32 @@ def _run_agent_step(
             if runtime_key == "stub":
                 raw = stub_factory()
                 text = json.dumps(raw, ensure_ascii=False)
+                stub_reasoning = (
+                    f"离线 stub 演示推理（非真实模型思维链）：阶段「{stage_label}」"
+                    "按演示夹具读取需求、产品树与历史知识，并生成可审阅的结构化结果。"
+                    "切换到 native Runtime 并选择支持 reasoning 的模型后，"
+                    "这里会展示模型返回的真实思考过程。"
+                )
                 prompt_tokens = estimate_tokens(system_prompt + prompt)
-                completion_tokens = estimate_tokens(text)
+                reasoning_tokens = estimate_tokens(stub_reasoning)
+                completion_tokens = estimate_tokens(text) + reasoning_tokens
                 _record_usage(
-                    run, prompt_tokens, completion_tokens, 0, TokenSource.ESTIMATED.value
+                    run,
+                    prompt_tokens,
+                    completion_tokens,
+                    reasoning_tokens,
+                    TokenSource.ESTIMATED.value,
+                )
+                _emit_trace(
+                    db,
+                    run,
+                    "REASONING",
+                    {
+                        "text": stub_reasoning,
+                        "stub": True,
+                        "attempt": attempt,
+                        "token_source": TokenSource.ESTIMATED.value,
+                    },
                 )
                 _emit_trace(
                     db,
@@ -958,6 +980,13 @@ def _run_agent_step(
                         "text": text,
                         "stub": True,
                         "attempt": attempt,
+                        "usage": {
+                            "prompt_tokens": prompt_tokens,
+                            "completion_tokens": completion_tokens,
+                            "reasoning_tokens": reasoning_tokens,
+                            "total_tokens": prompt_tokens + completion_tokens,
+                            "token_source": TokenSource.ESTIMATED.value,
+                        },
                         "token_source": TokenSource.ESTIMATED.value,
                         "duration_ms": int((time.perf_counter() - started) * 1000),
                     },

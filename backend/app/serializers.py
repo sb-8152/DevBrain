@@ -262,11 +262,19 @@ def _visible_current_stage(instance: AgentInstance, user: User) -> tuple[str | N
     return None, True
 
 
+def _visible_instance_status(instance: AgentInstance, handed_to_rd: bool) -> str:
+    # Once work has moved to the R&D space, delivery only sees a neutral
+    # "in progress" status instead of R&D's internal confirmation state.
+    if handed_to_rd and instance.status != InstanceStatus.COMPLETED.value:
+        return InstanceStatus.ACTIVE.value
+    return instance.status
+
+
 def serialize_instance_brief(instance: AgentInstance, user: User) -> dict:
     current_stage, handed_to_rd = _visible_current_stage(instance, user)
     return {
         "id": instance.id,
-        "status": instance.status,
+        "status": _visible_instance_status(instance, handed_to_rd),
         "current_stage": current_stage,
         "current_stage_title": STAGE_TITLES.get(Stage(current_stage)) if current_stage else None,
         "handed_to_rd": handed_to_rd,
@@ -361,7 +369,7 @@ def serialize_instance_summary(
     data = {
         "id": instance.id,
         "region_id": instance.region_id,
-        "status": instance.status,
+        "status": _visible_instance_status(instance, handed_to_rd),
         "current_stage": current_stage,
         "current_stage_title": STAGE_TITLES.get(Stage(current_stage)) if current_stage else None,
         "handed_to_rd": handed_to_rd,
