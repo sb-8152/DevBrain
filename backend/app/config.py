@@ -87,6 +87,7 @@ LLM_TIMEOUT = _env_float("DEVBRAIN_LLM_TIMEOUT", 180.0)
 MAX_OUTPUT_TOKENS = int(_env("DEVBRAIN_MAX_OUTPUT_TOKENS", "8192"))
 MAX_CONTEXT_CHARS = int(_env("DEVBRAIN_MAX_CONTEXT_CHARS", "12000"))
 FORCE_STUB = _env_bool("DEVBRAIN_FORCE_STUB", False)
+AUTO_SEED = _env_bool("DEVBRAIN_AUTO_SEED", True)
 NODE_EXECUTABLE = _env("NODE_EXECUTABLE")
 
 # Make sure the local data directory exists before SQLite opens it.
