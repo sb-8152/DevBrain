@@ -117,7 +117,7 @@ export function AppShell() {
         />
         <div className="sider-footer">
           <div className="sider-footer-title">把需求变成可审、可追、可复用的工程能力</div>
-          <div className="sider-footer-meta">v1.0.0 · clean-room demo</div>
+          <div className="sider-footer-meta">v1.1.0 · clean-room demo</div>
         </div>
       </Sider>
       <Layout className="app-main">
