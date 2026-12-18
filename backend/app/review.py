@@ -24,6 +24,9 @@ RULES: list[dict[str, str]] = [
 RULE_TITLE = {rule["id"]: rule["title"] for rule in RULES}
 
 _CUSTOM_MARKERS = re.compile(r"(elderly|老年|示范医院|hospital[-_ ]?custom|65\s*岁)", re.IGNORECASE)
+_TEST_PATH_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec)(/|$)|\.(test|spec)\.[^/]+$|(^|/)(test|conftest)_.+\.py$|_test\.py$"
+)
 _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9]{16,}"),
     re.compile(r"AKIA[0-9A-Z]{16}"),
@@ -162,6 +165,10 @@ def build_hard_review(
             if project.get("application_type") != "BUSINESS":
                 continue
             for file, lines in added_lines(project.get("diff") or "").items():
+                # Test data may legitimately mention hospital-specific words;
+                # production code in a business project must not embed them.
+                if _TEST_PATH_RE.search(file):
+                    continue
                 hits = [line.strip() for line in lines if _CUSTOM_MARKERS.search(line)]
                 if hits:
                     findings.append(
@@ -334,7 +341,7 @@ def finalize_review(
         findings.append(
             {
                 "project_name": item.get("project_name") or "",
-                "rule": item.get("rule") or "MODEL_REVIEW",
+                "rule": "MODEL_REVIEW",
                 "severity": severity,
                 "message": message,
                 "file": item.get("file") or "",

@@ -499,7 +499,6 @@ def stub_test_plan(feature_code: str, design: dict) -> dict:
         lines.append("")
         lines.append(f"- 工程：{case['project']}")
         lines.append("- 步骤：")
-        lines.extend(f"  {step}" for step in case["steps"]) if False else None
         for step in case["steps"]:
             lines.append(f"  1. {step}")
         lines.append(f"- 预期：{case['expected']}")
