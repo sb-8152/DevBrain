@@ -105,6 +105,7 @@ class ReviewFinding(StrictModel):
     file: str = ""
     line: int | None = None
     source: str = "RULE"
+    agent: str = ""
 
 
 class ReviewModelOutput(StrictModel):

@@ -293,6 +293,23 @@ def test_end_to_end_dual_space_human_approval(client):
     review_data = _artifact(run5, "CODE_REVIEW")["data"]
     assert review_data["overall"] == "PASS", review_data.get("findings")
     assert review_data["blocking_count"] == 0
+    parallel = review_data["parallel_review"]
+    assert parallel["engine"] == "langgraph"
+    assert parallel["parallel"] is True
+    assert [agent["id"] for agent in parallel["agents"]] == [
+        "logic",
+        "security",
+        "style",
+        "supervisor",
+    ]
+    assert all(agent["status"] == "PASS" for agent in parallel["agents"])
+    assert "并行 Review 子图" in _artifact(run5, "CODE_REVIEW")["content_md"]
+    review_trace = client.get(f"/api/stage-runs/{run5['id']}", headers=DEV).json()
+    assert {
+        event["payload"].get("agent")
+        for event in review_trace["trace_events"]
+        if event["payload"].get("agent")
+    } >= {"logic", "security", "style", "supervisor"}
     _confirm(client, run5["id"], DEV)
 
     # Stage 6: test plan.

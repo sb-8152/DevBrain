@@ -351,6 +351,7 @@ def finalize_review(
     model_findings: list[dict] | None = None,
     model_summary: str = "",
     feature_title: str = "",
+    parallel_review: dict | None = None,
 ) -> tuple[dict, str]:
     findings = list(base.get("findings") or [])
     for item in model_findings or []:
@@ -370,10 +371,13 @@ def finalize_review(
                 "file": item.get("file") or "",
                 "line": item.get("line"),
                 "source": "MODEL",
+                "agent": item.get("agent") or "",
             }
         )
     base["findings"] = findings
     base["model_summary"] = model_summary
+    if parallel_review is not None:
+        base["parallel_review"] = parallel_review
     checks = _checks(
         {"delivery_type": _delivery_type_from_checks(base.get("checks") or [])}, findings
     )
@@ -404,6 +408,14 @@ def finalize_review(
     return base, base["content_md"]
 
 
+def _review_finding_label(finding: dict) -> str:
+    label = "规则" if finding.get("source") != "MODEL" else "模型建议"
+    agent = finding.get("agent")
+    if agent:
+        label = f"{label}·{agent}"
+    return label
+
+
 def _delivery_type_from_checks(checks: list[dict]) -> str:
     for check in checks:
         if check.get("id") == "R4":
@@ -429,6 +441,31 @@ def render_review_markdown(review: dict, feature_title: str = "") -> str:
             f"| {check.get('id')} | {check.get('title')} | {check.get('status')} | "
             f"{check.get('findings', 0)} |"
         )
+    parallel = review.get("parallel_review") or {}
+    if parallel.get("agents"):
+        lines.append("")
+        lines.append("## LangGraph 并行 Review 子图")
+        lines.append("")
+        lines.append(
+            "Reviewer（逻辑）、Security（安全）、Style（规范）并行审查，"
+            "由 Supervisor 合并、去重和裁决。"
+        )
+        for agent in parallel.get("agents") or []:
+            lines.append("")
+            lines.append(
+                f"### {agent.get('title') or agent.get('id')} "
+                f"[{agent.get('status') or 'UNKNOWN'}]"
+            )
+            lines.append("")
+            if agent.get("summary"):
+                lines.append(str(agent["summary"]))
+            for finding in agent.get("findings") or []:
+                lines.append(
+                    f"- [{finding.get('severity')}] {finding.get('message')}"
+                    f"{'（' + finding.get('file') + '）' if finding.get('file') else ''}"
+                )
+            if agent.get("error"):
+                lines.append(f"- 未完成：{agent.get('error')}")
     lines.append("")
     lines.append("## 分工程结果")
     lines.append("")
@@ -453,7 +490,7 @@ def render_review_markdown(review: dict, feature_title: str = "") -> str:
                 f"exit={tests.get('exit_code')}）"
             )
         for finding in findings:
-            label = "规则" if finding.get("source") != "MODEL" else "模型建议"
+            label = _review_finding_label(finding)
             lines.append(
                 f"  - [{finding.get('severity')}] {finding.get('rule')}（{label}）"
                 f"{' ' + finding.get('file') if finding.get('file') else ''}："
@@ -466,7 +503,7 @@ def render_review_markdown(review: dict, feature_title: str = "") -> str:
     if not findings:
         lines.append("未发现问题。")
     for finding in findings:
-        label = "规则" if finding.get("source") != "MODEL" else "模型建议"
+        label = _review_finding_label(finding)
         project = finding.get("project_name") or "总体"
         lines.append(
             f"- **{project}** [{finding.get('severity')}] {finding.get('rule')}（{label}）："
