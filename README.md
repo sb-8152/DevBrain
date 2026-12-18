@@ -1,5 +1,8 @@
 # DevBrain
 
+[![CI](https://github.com/sb-8152/DevBrain/actions/workflows/ci.yml/badge.svg)](https://github.com/sb-8152/DevBrain/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 DevBrain is an open-source agent-native R&D OS demo. It orchestrates requirement description → requirement extraction → solution design → code development → code review → test plan → deployment verification. Product-tree context, dual spaces, human approvals, switchable runtimes/models, per-project branch push, and prompt/token/time tracing.
 
 > A clean-room demo: all repositories, requirements, hospitals, application names, and business rules are synthetic. No internal systems, customer data, or proprietary source code are used. The demo UI is in Chinese; API field names and this README are in English.
@@ -181,6 +184,17 @@ pnpm build
 ```
 
 The backend suite covers authentication, runtime profiles, dual-space permissions, every stage end-to-end with approvals, rejection and feedback carry-over, branch creation and push, stale propagation, Hub writeback, and review rules. The frontend tests cover formatting, stage selection, and runtime/model validity.
+
+Browser smoke tests use Playwright, the built console, and a fresh offline-stub backend with a fresh data directory:
+
+```bash
+cd frontend
+pnpm build
+pnpm exec playwright install chromium
+pnpm e2e
+```
+
+The E2E run starts its own backend on port 8011 and does not use your local demo database. It covers R&D/delivery visibility, the reasoning/tool trace drawer, delivery trace redaction, requirement creation, Brain creation, and the stage-1 run and approval dialogs. CI runs the backend tests, frontend checks, and browser smoke tests on pushes and pull requests.
 
 A real-provider smoke test is available (it consumes real API tokens and writes to an isolated `data/smoke-*` directory):
 
