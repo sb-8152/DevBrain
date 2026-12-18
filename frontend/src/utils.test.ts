@@ -7,6 +7,7 @@ import {
   isRuntimeChoiceValid,
   knowledgeKindLabel,
   nextStageFor,
+  reviewAgentLabel,
   statusLabel,
   tokenSourceLabel,
 } from './utils'
@@ -52,6 +53,10 @@ describe('format helpers', () => {
     expect(statusLabel('AWAITING_CONFIRMATION')).toBe('待确认')
     expect(statusLabel('STALE')).toBe('已过期')
     expect(statusLabel('unknown-state')).toBe('unknown-state')
+    expect(reviewAgentLabel('logic')).toBe('Reviewer（逻辑）')
+    expect(reviewAgentLabel('security')).toBe('Security（安全）')
+    expect(reviewAgentLabel('supervisor')).toBe('Supervisor')
+    expect(reviewAgentLabel('custom-agent')).toBe('custom-agent')
   })
 
   it('maps knowledge kinds', () => {

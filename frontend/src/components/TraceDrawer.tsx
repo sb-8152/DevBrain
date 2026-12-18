@@ -4,6 +4,7 @@ import type { StageRunDetail, TraceEvent } from '../types'
 import {
   formatDateTime,
   formatDuration,
+  reviewAgentLabel,
   tokenSourceLabel,
 } from '../utils'
 import { JsonView, RunMetrics, StatusTag, TokenBreakdown } from './ui'
@@ -114,11 +115,15 @@ function eventBody(event: TraceEvent) {
 }
 
 function traceLabel(event: TraceEvent) {
+  const agent = typeof event.payload?.agent === 'string' ? event.payload.agent : null
+  const agentTitle =
+    typeof event.payload?.agent_title === 'string' ? event.payload.agent_title : null
   return (
     <Space size={6} wrap>
       <Tag color={EVENT_COLORS[event.type] ?? 'default'} className="trace-type-tag">
         {EVENT_LABELS[event.type] ?? event.type}
       </Tag>
+      {agent ? <Tag color="purple">{agentTitle ?? reviewAgentLabel(agent)}</Tag> : null}
       <span className="trace-seq">#{event.seq}</span>
       {event.duration_ms !== null && event.duration_ms !== undefined ? (
         <span className="muted">{formatDuration(event.duration_ms)}</span>

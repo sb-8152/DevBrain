@@ -5,7 +5,9 @@ import {
   applicationTypeLabel,
   deliveryTypeLabel,
   formatDuration,
+  formatTokens,
   functionTypeLabel,
+  reviewAgentLabel,
   shortenCommit,
   statusLabel,
   verdictSeverity,
@@ -107,6 +109,9 @@ function FindingItem({ finding }: { finding: AnyRecord }) {
       message={
         <Space size={6} wrap>
           <Tag color={finding.source === 'MODEL' ? 'purple' : 'blue'}>{source}</Tag>
+          {finding.agent ? (
+            <Tag color="geekblue">{reviewAgentLabel(String(finding.agent))}</Tag>
+          ) : null}
           <Tag>{String(finding.rule ?? '')}</Tag>
           <span>{String(finding.message ?? '')}</span>
         </Space>
@@ -490,6 +495,80 @@ function CodeDevView({ data }: { data: AnyRecord }) {
   )
 }
 
+function ReviewAgentCard({
+  agent,
+  supervisor = false,
+}: {
+  agent: AnyRecord
+  supervisor?: boolean
+}) {
+  const findings = (agent.findings ?? []) as AnyRecord[]
+  const usage = (agent.token_usage ?? {}) as AnyRecord
+  return (
+    <Card size="small" className={`review-agent-card ${supervisor ? 'supervisor' : ''}`}>
+      <div className="review-agent-head">
+        <Space size={6} wrap>
+          <Typography.Text strong>
+            {String(agent.title ?? reviewAgentLabel(String(agent.id ?? '')))}
+          </Typography.Text>
+          {supervisor ? <Tag color="purple">汇总</Tag> : null}
+        </Space>
+        <StatusTag status={String(agent.status ?? '')} />
+      </div>
+      <div className="review-agent-summary">{String(agent.summary || '（无摘要）')}</div>
+      <div className="review-agent-meta">
+        <Tag color={findings.length ? 'gold' : 'green'}>{findings.length} 条发现</Tag>
+        <span className="muted">
+          {formatTokens(usage.total_tokens)} tokens · {formatDuration(agent.duration_ms)}
+        </span>
+      </div>
+      {agent.error ? (
+        <Alert
+          className="review-agent-error"
+          type="error"
+          showIcon
+          message={String(agent.error)}
+        />
+      ) : null}
+      {findings.length ? (
+        <Collapse
+          ghost
+          size="small"
+          items={[
+            {
+              key: 'findings',
+              label: `查看本 Agent 的 ${findings.length} 条发现`,
+              children: (
+                <ul className="clean-list review-agent-findings">
+                  {findings.map((finding, index) => (
+                    <li key={index}>
+                      <Tag
+                        color={
+                          finding.severity === 'error'
+                            ? 'red'
+                            : finding.severity === 'warning'
+                              ? 'gold'
+                              : 'blue'
+                        }
+                      >
+                        {String(finding.severity ?? '')}
+                      </Tag>{' '}
+                      {String(finding.message ?? '')}
+                      {finding.file ? (
+                        <span className="muted">（{String(finding.file)}）</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+    </Card>
+  )
+}
+
 function CodeReviewView({ contentMd, data }: { contentMd: string; data: AnyRecord }) {
   const checks = (data.checks ?? []) as AnyRecord[]
   const projects = (data.projects ?? []) as AnyRecord[]
@@ -500,6 +579,10 @@ function CodeReviewView({ contentMd, data }: { contentMd: string; data: AnyRecor
   )
   const overall = String(data.overall ?? '')
   const overallType = overall === 'PASS' ? 'success' : overall === 'WARN' ? 'warning' : 'error'
+  const parallel = (data.parallel_review ?? null) as AnyRecord | null
+  const reviewAgents = (parallel?.agents ?? []) as AnyRecord[]
+  const laneAgents = reviewAgents.filter((agent) => agent.id !== 'supervisor')
+  const supervisorAgent = reviewAgents.find((agent) => agent.id === 'supervisor')
   return (
     <div className="artifact-body">
       <Alert
@@ -513,6 +596,31 @@ function CodeReviewView({ contentMd, data }: { contentMd: string; data: AnyRecor
         }
         description={String(data.summary ?? '')}
       />
+      {parallel ? (
+        <Section
+          title={
+            <Space size={8} wrap>
+              <span>LangGraph 并行 Review</span>
+              <Tag color="purple">Reviewer · Security · Style → Supervisor</Tag>
+            </Space>
+          }
+          extra={<span className="muted">第 5 阶段内部子图</span>}
+        >
+          <Row gutter={[12, 12]}>
+            {laneAgents.map((agent) => (
+              <Col xs={24} md={8} key={String(agent.id)}>
+                <ReviewAgentCard agent={agent} />
+              </Col>
+            ))}
+          </Row>
+          {supervisorAgent ? (
+            <div className="review-supervisor">
+              <div className="review-supervisor-arrow">↓ Supervisor 汇总</div>
+              <ReviewAgentCard agent={supervisorAgent} supervisor />
+            </div>
+          ) : null}
+        </Section>
+      ) : null}
       <Section title="规则检查">
         <div className="check-list">
           {checks.map((check) => (
@@ -561,7 +669,7 @@ function CodeReviewView({ contentMd, data }: { contentMd: string; data: AnyRecor
           ))}
         </Section>
       ) : null}
-      {data.model_summary ? (
+      {data.model_summary && !parallel ? (
         <Section title="模型审查摘要">
           <div className="soft-note">{String(data.model_summary)}</div>
         </Section>

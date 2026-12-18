@@ -9,7 +9,7 @@ async function apiJson(
   headers: Record<string, string>,
   data?: unknown,
 ) {
-  const response = await request.post(url, { headers, data })
+  const response = await request.post(url, { headers, data, timeout: 120_000 })
   if (!response.ok()) {
     throw new Error(`POST ${url} failed: ${response.status()} ${await response.text()}`)
   }
@@ -31,7 +31,7 @@ async function openTrace(page: Page) {
 
 test.describe.configure({ mode: 'serial' })
 
-test('R&D workspace, reasoning trace, and delivery isolation', async ({ page, request }) => {
+test('R&D workspace, parallel review, and delivery isolation', async ({ page, request }) => {
   const featuresResponse = await request.get('/api/requirement-hub/features', {
     headers: DEV,
   })
@@ -82,6 +82,49 @@ test('R&D workspace, reasoning trace, and delivery isolation', async ({ page, re
   await expect(drawer).toContainText('思考过程')
   await expect(drawer).toContainText('离线 stub 演示推理')
   await expect(drawer).toContainText('Tokens')
+  await page.locator('.ant-drawer-close').click()
+  await expect(page.locator('.ant-drawer-content')).toBeHidden()
+
+  const designOptions = (run3.approval?.options ?? []) as Array<{
+    id: string
+    recommended: boolean
+  }>
+  const recommended = designOptions.find((option) => option.recommended)?.id
+  if (!recommended) throw new Error('design options did not include a recommendation')
+  await apiJson(request, `/api/stage-runs/${run3.id}/confirm`, DEV, {
+    selected_option: recommended,
+  })
+  const run4 = await apiJson(
+    request,
+    `/api/instances/${brain.id}/stages/CODE_DEVELOPMENT/runs`,
+    DEV,
+    {},
+  )
+  await apiJson(request, `/api/stage-runs/${run4.id}/confirm`, DEV, {})
+  const run5 = await apiJson(
+    request,
+    `/api/instances/${brain.id}/stages/CODE_REVIEW/runs`,
+    DEV,
+    {},
+  )
+
+  await page.goto(`/instances/${brain.id}?stage=CODE_REVIEW&runId=${run5.id}`)
+  await expect(page.locator('.stage-detail-panel')).toBeVisible()
+  await expect(page.locator('.approval-panel')).toBeVisible()
+  await expect(page.locator('.review-agent-card')).toHaveCount(4)
+  await expect(page.locator('.review-supervisor')).toBeVisible()
+  const reviewPanel = page.locator('.stage-detail-panel')
+  await expect(reviewPanel).toContainText('LangGraph 并行 Review')
+  await expect(reviewPanel).toContainText('Reviewer（逻辑）')
+  await expect(reviewPanel).toContainText('Security（安全）')
+  await expect(reviewPanel).toContainText('Style（规范）')
+  await expect(reviewPanel).toContainText('Supervisor')
+
+  const reviewDrawer = await openTrace(page)
+  await expect(reviewDrawer).toContainText('Reviewer（逻辑）')
+  await expect(reviewDrawer).toContainText('Security（安全）')
+  await expect(reviewDrawer).toContainText('Style（规范）')
+  await expect(reviewDrawer).toContainText('Supervisor')
   await page.locator('.ant-drawer-close').click()
   await expect(page.locator('.ant-drawer-content')).toBeHidden()
 

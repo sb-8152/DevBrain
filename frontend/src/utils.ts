@@ -87,6 +87,18 @@ export function stageLabel(stage: string | null | undefined): string {
   return STAGE_FALLBACK_LABELS[stage] ?? stage
 }
 
+export const REVIEW_AGENT_LABELS: Record<string, string> = {
+  logic: 'Reviewer（逻辑）',
+  security: 'Security（安全）',
+  style: 'Style（规范）',
+  supervisor: 'Supervisor',
+}
+
+export function reviewAgentLabel(agent: string | null | undefined): string {
+  if (!agent) return '—'
+  return REVIEW_AGENT_LABELS[agent] ?? agent
+}
+
 export function applicationTypeLabel(type: string | null | undefined): string {
   return { PLATFORM: '平台应用', BUSINESS: '业务应用', CUSTOM: '定制应用' }[type ?? ''] ?? type ?? '—'
 }
