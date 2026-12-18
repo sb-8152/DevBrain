@@ -32,6 +32,7 @@ env.DEVBRAIN_DB_PATH = path.join(dataDir, 'e2e.db')
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: /.*\.e2e\.ts$/,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
