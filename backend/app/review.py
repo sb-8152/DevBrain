@@ -23,7 +23,24 @@ RULES: list[dict[str, str]] = [
 
 RULE_TITLE = {rule["id"]: rule["title"] for rule in RULES}
 
-_CUSTOM_MARKERS = re.compile(r"(elderly|老年|示范医院|hospital[-_ ]?custom|65\s*岁)", re.IGNORECASE)
+# R4 only looks for *code-like* hospital-specific logic in production files.
+# A docstring or comment that merely explains the extension-point boundary is
+# not a violation.
+_CUSTOM_CODE_PATTERNS = [
+    re.compile(r"(?:age|年龄).{0,40}(?:>=|>|<=|<)\s*(?:65|\d+)", re.IGNORECASE),
+    re.compile(
+        r"(?:elderly|老年|示范医院|hospital[-_ ]?custom)[\w-]*\s*(?:\(|=|:)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:if|elif|while|return)\b.{0,120}(?:elderly|老年|示范医院|hospital[-_ ]?custom)",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b65\s*(?:岁|and above)\b", re.IGNORECASE),
+    re.compile(r"(?:elderly|hospital)[a-z_]*\s*(?:=|:)\s*65\b", re.IGNORECASE),
+    re.compile(r"(?:from|import)\s+[^\n]*hospital", re.IGNORECASE),
+]
+_COMMENT_PREFIXES = ("#", "//", "/*", "*", "*/", "<!--")
 _TEST_PATH_RE = re.compile(
     r"(^|/)(tests?|__tests__|spec)(/|$)|\.(test|spec)\.[^/]+$|(^|/)(test|conftest)_.+\.py$|_test\.py$"
 )
@@ -169,13 +186,19 @@ def build_hard_review(
                 # production code in a business project must not embed them.
                 if _TEST_PATH_RE.search(file):
                     continue
-                hits = [line.strip() for line in lines if _CUSTOM_MARKERS.search(line)]
+                hits = []
+                for line in lines:
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith(_COMMENT_PREFIXES):
+                        continue
+                    if any(pattern.search(line) for pattern in _CUSTOM_CODE_PATTERNS):
+                        hits.append(stripped)
                 if hits:
                     findings.append(
                         _finding(
                             "R4",
                             "error",
-                            "业务工程中出现了医院专属逻辑标记："
+                            "业务工程中出现了医院专属逻辑代码："
                             + " | ".join(hits[:3]),
                             project_name=name,
                             file=file,

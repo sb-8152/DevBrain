@@ -75,3 +75,40 @@ def test_hard_review_catches_all_rule_families():
     assert model_findings and model_findings[0]["severity"] == "warning"
     assert model_findings[0]["rule"] == "MODEL_REVIEW"
     assert data2["overall"] in {"PASS", "WARN"}
+
+
+def test_r4_ignores_docstrings_but_flags_code():
+    design = {
+        "function_type": "BUSINESS",
+        "delivery_type": "CUSTOM",
+        "project_designs": [{"project_name": "svc", "expected_files": ["a.py"]}],
+    }
+
+    def review_for(diff: str):
+        code_dev = {
+            "projects": [
+                {
+                    "project_name": "svc",
+                    "application_type": "BUSINESS",
+                    "changed_files": [{"status": "M", "path": "a.py"}],
+                    "tests": {"status": "PASSED", "command": "pytest", "exit_code": 0},
+                    "diff": diff,
+                }
+            ]
+        }
+        hard = review.build_hard_review(
+            design,
+            code_dev,
+            branch_records=[],
+            tree_projects={"svc": "BUSINESS"},
+        )
+        return {finding["rule"] for finding in hard["findings"]}
+
+    docstring_diff = (
+        '+"""Hospital specific logic (for example a demo hospital\'s elderly priority rule) '
+        'must live in custom applications."""\n'
+    )
+    assert "R4" not in review_for(docstring_diff)
+
+    code_diff = '+if patient.get("age") >= 65:\n+    return True, "老年患者优先"\n'
+    assert "R4" in review_for(code_diff)
