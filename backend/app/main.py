@@ -62,7 +62,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="DevBrain", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="DevBrain", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -152,7 +152,7 @@ def health(db: Session = Depends(get_db)) -> dict:
     return {
         "status": "ok",
         "service": "DevBrain",
-        "version": "0.1.0",
+        "version": "1.0.0",
         "seeded": region_count > 0,
         "default_runtime": runtime_key,
         "default_model": model_key,

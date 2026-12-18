@@ -7,6 +7,8 @@ DevBrain is an open-source agent-native R&D OS demo. It orchestrates requirement
 
 > A clean-room demo: all repositories, requirements, hospitals, application names, and business rules are synthetic. No internal systems, customer data, or proprietary source code are used. The demo UI is in Chinese; API field names and this README are in English.
 
+Current release: **v1.0.0** · [Release roadmap](docs/ROADMAP.md)
+
 | Dashboard | Brain workspace |
 | --- | --- |
 | ![DevBrain dashboard](docs/screenshots/dashboard.png) | ![Brain workspace](docs/screenshots/workspace.png) |
