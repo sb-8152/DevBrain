@@ -94,6 +94,7 @@ class ApprovalStatus(StrEnum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
+    STALE = "STALE"
 
 
 class FeatureStatus(StrEnum):
