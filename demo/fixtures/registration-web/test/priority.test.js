@@ -4,8 +4,8 @@ import { formatAppointment, priorityLabel } from "../src/format.js";
 
 test("priorityLabel shows the priority reason", () => {
   assert.equal(
-    priorityLabel({ priority: true, priority_reason: "老年患者优先" }),
-    "优先：老年患者优先",
+    priorityLabel({ priority: true, priority_reason: "示例优先原因" }),
+    "优先：示例优先原因",
   );
 });
 
@@ -19,7 +19,7 @@ test("formatAppointment includes priority information", () => {
     doctor: "张医生",
     slot: "09:00",
     priority: true,
-    priority_reason: "老年患者优先",
+    priority_reason: "示例优先原因",
   });
-  assert.match(text, /优先：老年患者优先/);
+  assert.match(text, /优先：示例优先原因/);
 });
