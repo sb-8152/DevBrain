@@ -1,2 +1,2 @@
 # DevBrain
-DevBrain is an open-source agent-native R&amp;D OS demo. It takes a requirement from design to reviewed, branch-pushed code, with product-tree context, human approvals, switchable runtimes/models and prompt/token/time tracing.
+DevBrain is an open-source agent-native R&D OS demo. It orchestrates requirement description → requirement extraction → solution design → code development → code review → test plan → deployment verification. Product-tree context, dual spaces, human approvals, switchable runtimes/models, per-project branch push, and prompt/token/time tracing.
