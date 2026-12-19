@@ -10,7 +10,19 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import config, gitops, knowledge, llm, review as review_module, review_graph, runtimes
+from . import (
+    autofix,
+    code_index,
+    config,
+    gitops,
+    knowledge,
+    llm,
+    retrieval,
+    review as review_module,
+    review_graph,
+    runtimes,
+    sandbox,
+)
 from . import tree as tree_module
 from .enums import (
     STAGES,
@@ -47,6 +59,7 @@ from .models import (
 )
 from .permissions import can_run_stage
 from .schemas import (
+    AutoFixOutput,
     CodeDevOutput,
     ExtractionOutput,
     ReviewModelOutput,
@@ -365,6 +378,16 @@ def _tree_tool(db: Session, run: StageRun, region_id: int) -> tuple[dict, str]:
     return tree_data, text
 
 
+def _retrieval_trace_meta(response: retrieval.RetrievalResponse) -> dict:
+    return {
+        "mode": response.mode,
+        "embedding": response.embedding,
+        "rerank": response.rerank,
+        "fallback_reason": response.fallback_reason,
+        "documents": response.documents,
+    }
+
+
 def _search_tool(
     db: Session,
     run: StageRun,
@@ -374,9 +397,53 @@ def _search_tool(
     limit: int,
 ) -> list[dict]:
     started = time.perf_counter()
+    hybrid_ready, hybrid_reason = retrieval.hybrid_enabled_for_runtime(run.runtime_key)
+    if hybrid_ready:
+        try:
+            response = retrieval.search_hybrid(
+                db,
+                query,
+                region_id=run.instance.region_id,
+                kinds=kinds,
+                include_code="CODE" in kinds,
+                limit=limit,
+            )
+            items: list[dict] = []
+            for candidate in response.items:
+                document = candidate.document
+                items.append(
+                    {
+                        "title": document.title,
+                        "kind": document.kind,
+                        "score": round(candidate.final_score, 3),
+                        "project": document.metadata.get("project") or "",
+                        "path": document.path,
+                        "content": document.content,
+                        "snippet": " ".join(document.content.split())[:240],
+                    }
+                )
+            tool_items = [
+                {key: value for key, value in item.items() if key != "content"}
+                for item in items
+            ]
+            _emit_tool_result(
+                db,
+                run,
+                name,
+                {"query": query[:500], "kinds": kinds, "limit": limit},
+                {
+                    "count": len(tool_items),
+                    "items": tool_items,
+                    "retrieval": _retrieval_trace_meta(response),
+                },
+                int((time.perf_counter() - started) * 1000),
+            )
+            return items
+        except Exception as exc:
+            hybrid_reason = f"hybrid retrieval failed, using lexical fallback: {exc}"
     results = knowledge.search_knowledge(db, query, kinds=kinds, limit=limit)
     duration = int((time.perf_counter() - started) * 1000)
-    items: list[dict] = []
+    items = []
     for score, entry in results:
         extra = entry.extra or {}
         items.append(
@@ -390,13 +457,16 @@ def _search_tool(
                 "snippet": " ".join(entry.content.split())[:240],
             }
         )
-    tool_items = [{k: v for k, v in item.items() if k != "content"} for item in items]
+    tool_items = [{key: value for key, value in item.items() if key != "content"} for item in items]
+    payload: dict = {"count": len(tool_items), "items": tool_items}
+    if hybrid_reason and not config.FORCE_STUB and (run.runtime_key or "") != "stub":
+        payload["retrieval_fallback"] = hybrid_reason
     _emit_tool_result(
         db,
         run,
         name,
         {"query": query[:500], "kinds": kinds, "limit": limit},
-        {"count": len(tool_items), "items": tool_items},
+        payload,
         duration,
     )
     return items
@@ -411,16 +481,57 @@ def _similar_tool(
     limit: int = 5,
 ) -> list[dict]:
     started = time.perf_counter()
+    hybrid_ready, hybrid_reason = retrieval.hybrid_enabled_for_runtime(run.runtime_key)
+    if hybrid_ready:
+        try:
+            response = retrieval.search_hybrid(
+                db,
+                query,
+                region_id=run.instance.region_id,
+                kinds=["REQUIREMENT_FEATURE"],
+                include_code=False,
+                limit=max(limit + 5, 12),
+            )
+            filtered = [
+                candidate
+                for candidate in response.items
+                if str(candidate.document.metadata.get("feature_code") or "")
+                and str(candidate.document.metadata.get("feature_code")) != exclude_feature_code
+            ][:limit]
+            max_score = max((item.final_score for item in filtered), default=0.0) or 1.0
+            items = [
+                {
+                    "feature_code": str(item.document.metadata.get("feature_code") or ""),
+                    "title": item.document.title,
+                    "similarity": round(min(1.0, item.final_score / max_score), 2),
+                    "snippet": " ".join(item.document.content.split())[:180],
+                }
+                for item in filtered
+            ]
+            _emit_tool_result(
+                db,
+                run,
+                "search_similar_requirements",
+                {"query": query[:500], "exclude": exclude_feature_code, "limit": limit},
+                {"items": items, "retrieval": _retrieval_trace_meta(response)},
+                int((time.perf_counter() - started) * 1000),
+            )
+            return items
+        except Exception as exc:
+            hybrid_reason = f"hybrid similar search failed, using lexical fallback: {exc}"
     items = knowledge.search_similar_requirements(
         db, query, exclude_feature_code=exclude_feature_code, limit=limit
     )
     duration = int((time.perf_counter() - started) * 1000)
+    payload: dict = {"items": items}
+    if hybrid_reason and not config.FORCE_STUB and (run.runtime_key or "") != "stub":
+        payload["retrieval_fallback"] = hybrid_reason
     _emit_tool_result(
         db,
         run,
         "search_similar_requirements",
         {"query": query[:500], "exclude": exclude_feature_code, "limit": limit},
-        {"items": items},
+        payload,
         duration,
     )
     return items
@@ -1866,10 +1977,32 @@ def _code_dev_markdown(data: dict) -> str:
                 f"- 自动推送：{'是' if item.get('pushed') else '否'}",
                 f"- 测试：{(item.get('tests') or {}).get('status', '未运行')}"
                 f"（exit={(item.get('tests') or {}).get('exit_code')}）",
-                "",
-                "**改动文件**：",
             ]
         )
+        tests = item.get("tests") or {}
+        autofix_meta = item.get("autofix") or {}
+        if tests.get("mode") == "docker" or tests.get("degraded"):
+            sandbox_line = f"- 沙箱：{tests.get('mode', '')}"
+            if tests.get("degraded"):
+                sandbox_line += f"（降级：{tests.get('reason', '')}）"
+            lines.append(sandbox_line)
+            if autofix_meta.get("enabled") and not autofix_meta.get("attempts"):
+                if autofix_meta.get("skipped_reason"):
+                    lines.append(f"- 自动修复：未执行（{autofix_meta['skipped_reason']}）")
+        if autofix_meta.get("attempts"):
+            lines.append(
+                f"- 自动修复：{len(autofix_meta['attempts'])} 次尝试"
+                f"（最多 {autofix_meta.get('max_attempts')} 次）"
+            )
+            for attempt in autofix_meta["attempts"]:
+                tokens = attempt.get("tokens") or {}
+                lines.append(
+                    f"  - 第 {attempt.get('attempt')} 次：{attempt.get('failure_class')}"
+                    f" → {attempt.get('test_status')}，"
+                    f"tokens={tokens.get('total_tokens', 0)}，"
+                    f"耗时={attempt.get('duration_ms', 0)}ms"
+                )
+        lines.extend(["", "**改动文件**："])
         changed = item.get("changed_files") or []
         if changed:
             for path in changed:
@@ -2116,6 +2249,282 @@ def _stage_solution_design(
     )
 
 
+_AUTOFIX_EXAMPLE = {
+    "summary": "修复测试失败的原因",
+    "edits": [
+        {
+            "path": "relative/path.py",
+            "content": "文件的完整内容",
+        }
+    ],
+}
+
+
+def _run_sandbox_tests(
+    db: Session, run: StageRun, project: Project, *, attempt: int | None = None
+) -> sandbox.SandboxResult:
+    result = sandbox.run_project_tests(project, run.runtime_key)
+    payload: dict = {
+        "status": result.status,
+        "exit_code": result.exit_code,
+        "duration_ms": result.duration_ms,
+        "stdout_tail": result.stdout[-1000:],
+        "stderr_tail": result.stderr[-1000:],
+    }
+    if not config.FORCE_STUB and (run.runtime_key or "") != "stub":
+        payload.update(
+            {
+                "mode": result.mode,
+                "degraded": result.degraded,
+                "reason": result.reason,
+                "build_command": result.build_command,
+                "test_command": result.test_command,
+                "image": result.image,
+                "infrastructure_error": result.infrastructure_error,
+            }
+        )
+        if attempt is not None:
+            payload["attempt"] = attempt
+    _emit_tool_result(
+        db,
+        run,
+        "run_tests",
+        {"project": project.name, "command": result.command},
+        payload,
+        result.duration_ms,
+    )
+    return result
+
+
+def _build_autofix_user(
+    feature: RequirementFeature,
+    project: Project,
+    design_project: dict,
+    failure: autofix.FailureInfo,
+    tests: sandbox.SandboxResult,
+    previous_attempts: list[dict],
+    *,
+    attempt: int,
+    max_attempts: int,
+) -> str:
+    snapshot = _snapshot_project(project)
+    history = [
+        {
+            key: item.get(key)
+            for key in (
+                "attempt",
+                "failure_class",
+                "failure_summary",
+                "summary",
+                "changed",
+                "test_status",
+                "test_duration_ms",
+                "error",
+            )
+        }
+        for item in previous_attempts
+    ]
+    return f"""## 任务
+你正在执行【代码研发】的自动修复（第 {attempt}/{max_attempts} 次）。工程 {project.name} 的测试失败，请修复当前工程，使其构建和测试通过。
+
+## 失败信息
+- 分类：{failure.category}
+- 摘要：{failure.summary}
+- 命令：{tests.command}
+- 退出码：{tests.exit_code}
+- stderr：
+{tests.stderr[-4000:] or "（空）"}
+- stdout：
+{tests.stdout[-4000:] or "（空）"}
+
+## 当前工程快照
+{snapshot}
+
+## 方案中本工程的摘要
+{_json_block(design_project)}
+
+## 之前修复尝试
+{_json_block(history)}
+
+## 约束
+- 只能编辑当前工程 {project.name}，路径必须是工程内相对路径。
+- 不能修改测试来绕过失败，不能删除断言、跳过测试或伪造结果。
+- 不要触碰 .git、密钥或工程外文件。
+- 每个 edit 的 content 必须是完整文件内容。
+- 如果无法通过这些约束修复，返回空的 edits 并说明原因。
+- 只输出 JSON。
+
+## 输出 JSON 结构
+{_json_block(_AUTOFIX_EXAMPLE)}
+
+只输出 JSON。"""
+
+
+def _apply_autofix(
+    db: Session,
+    run: StageRun,
+    feature: RequirementFeature,
+    project: Project,
+    design_project: dict,
+    tests: sandbox.SandboxResult,
+) -> tuple[sandbox.SandboxResult, dict]:
+    max_attempts = config.AUTOFIX_MAX_ATTEMPTS
+    meta: dict = {
+        "enabled": bool(config.AUTOFIX_ENABLED),
+        "effective": False,
+        "max_attempts": max_attempts,
+        "failure_class": "",
+        "skipped_reason": "",
+        "attempts": [],
+    }
+    if not config.AUTOFIX_ENABLED:
+        meta["skipped_reason"] = "DEVBRAIN_AUTOFIX_ENABLED is disabled"
+        return tests, meta
+    if config.FORCE_STUB or (run.runtime_key or "") == "stub":
+        meta["skipped_reason"] = "offline stub does not run automatic repairs"
+        return tests, meta
+    if tests.status != "FAILED":
+        return tests, meta
+    if tests.mode != "docker" or tests.degraded or tests.infrastructure_error:
+        meta["skipped_reason"] = (
+            "Docker sandbox is unavailable or degraded; automatic repair is disabled"
+        )
+        return tests, meta
+    initial_failure = autofix.classify_failure(tests)
+    meta["failure_class"] = initial_failure.category
+    if not initial_failure.repairable:
+        meta["skipped_reason"] = (
+            f"failure type {initial_failure.category} is not auto-repairable"
+        )
+        return tests, meta
+    meta["effective"] = True
+    repo = Path(project.repo_path)
+    state: dict = {"attempt": 0, "current": tests}
+
+    def token_snapshot() -> tuple[int, int, int, int]:
+        return (
+            run.prompt_tokens,
+            run.completion_tokens,
+            run.reasoning_tokens,
+            run.total_tokens,
+        )
+
+    def repair(number: int, failure: autofix.FailureInfo, previous: list[dict]) -> dict:
+        state["attempt"] = number
+        system = _system_prompt(
+            "你正在执行【代码研发】的自动修复。根据失败日志修复当前工程，"
+            "不要通过修改测试来绕过失败，也不要越过当前工程。"
+        )
+        user = _build_autofix_user(
+            feature,
+            project,
+            design_project,
+            failure,
+            state["current"],
+            previous,
+            attempt=number,
+            max_attempts=max_attempts,
+        )
+
+        def validate_fix(data: dict) -> dict:
+            seen: set[str] = set()
+            for edit in data.get("edits") or []:
+                try:
+                    normalized = gitops.validate_edit_path(edit.get("path") or "")
+                except gitops.GitError as exc:
+                    raise StageOutputError(
+                        f"自动修复的 edit 路径非法：{edit.get('path')}"
+                    ) from exc
+                if normalized in seen:
+                    raise StageOutputError(f"自动修复重复编辑文件：{normalized}")
+                seen.add(normalized)
+                edit["path"] = normalized
+            return data
+
+        before = token_snapshot()
+        model_started = time.perf_counter()
+        data: dict | None = None
+        error = ""
+        try:
+            data = _run_agent_step(
+                db,
+                run,
+                stage_label=f"代码研发·自动修复第 {number} 次",
+                system_prompt=system,
+                user_prompt=user,
+                output_model=AutoFixOutput,
+                stub_factory=lambda: {"summary": "", "edits": []},
+                validator=validate_fix,
+            )
+        except Exception as exc:
+            error = str(exc)
+        model_ms = int((time.perf_counter() - model_started) * 1000)
+        after = token_snapshot()
+        tokens = {
+            "prompt_tokens": after[0] - before[0],
+            "completion_tokens": after[1] - before[1],
+            "reasoning_tokens": after[2] - before[2],
+            "total_tokens": after[3] - before[3],
+            "token_source": run.token_source,
+        }
+        if data is None:
+            return {
+                "changed": False,
+                "summary": "",
+                "edits": [],
+                "tokens": tokens,
+                "duration_ms": model_ms,
+                "model_duration_ms": model_ms,
+                "error": error,
+            }
+        edits = data.get("edits") or []
+        if not edits:
+            return {
+                "changed": False,
+                "summary": data.get("summary") or "",
+                "edits": [],
+                "tokens": tokens,
+                "duration_ms": model_ms,
+                "model_duration_ms": model_ms,
+                "error": "",
+            }
+        apply_started = time.perf_counter()
+        try:
+            written = gitops.apply_edits_overlay(
+                repo, [(edit["path"], edit["content"]) for edit in edits]
+            )
+        except Exception as exc:
+            written = []
+            error = str(exc)
+        apply_ms = int((time.perf_counter() - apply_started) * 1000)
+        return {
+            "changed": bool(written) and not error,
+            "summary": data.get("summary") or "",
+            "edits": [
+                {"path": edit["path"], "chars": len(edit.get("content") or "")}
+                for edit in edits
+            ],
+            "tokens": tokens,
+            "duration_ms": model_ms + apply_ms,
+            "model_duration_ms": model_ms,
+            "error": error,
+        }
+
+    def rerun() -> sandbox.SandboxResult:
+        result = _run_sandbox_tests(db, run, project, attempt=state["attempt"])
+        state["current"] = result
+        return result
+
+    final_tests, attempts = autofix.run_autofix(
+        tests,
+        rerun=rerun,
+        repair=repair,
+        max_attempts=max_attempts,
+    )
+    meta["attempts"] = attempts
+    return final_tests, meta
+
+
 def _stage_code_development(
     db: Session, run: StageRun, instance: AgentInstance, feature: RequirementFeature
 ) -> None:
@@ -2243,20 +2652,14 @@ def _stage_code_development(
                 int((time.perf_counter() - started) * 1000),
             )
 
-        tests = gitops.run_project_tests(project)
-        _emit_tool_result(
+        tests = _run_sandbox_tests(db, run, project)
+        tests, autofix_meta = _apply_autofix(
             db,
             run,
-            "run_tests",
-            {"project": project.name, "command": tests.command},
-            {
-                "status": tests.status,
-                "exit_code": tests.exit_code,
-                "duration_ms": tests.duration_ms,
-                "stdout_tail": tests.stdout[-1000:],
-                "stderr_tail": tests.stderr[-1000:],
-            },
-            tests.duration_ms,
+            feature,
+            project,
+            design_projects.get(project.name) or {},
+            tests,
         )
 
         commit_message = plan.get("commit_message") or (
@@ -2307,6 +2710,10 @@ def _stage_code_development(
             knowledge.index_project_paths(db, project, changed_paths)
         except Exception:
             pass
+        try:
+            code_index.maybe_index_project(db, project)
+        except Exception:
+            pass
 
         design_project = design_projects.get(project.name) or {}
         results.append(
@@ -2321,6 +2728,7 @@ def _stage_code_development(
                 "changed_files": changed,
                 "diff": diff,
                 "tests": tests.public(),
+                "autofix": autofix_meta,
                 "pushed": pushed,
                 "push_error": push_error,
                 "summary": plan.get("summary", ""),

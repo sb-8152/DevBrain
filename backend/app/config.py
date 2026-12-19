@@ -90,5 +90,48 @@ FORCE_STUB = _env_bool("DEVBRAIN_FORCE_STUB", False)
 AUTO_SEED = _env_bool("DEVBRAIN_AUTO_SEED", True)
 NODE_EXECUTABLE = _env("NODE_EXECUTABLE")
 
+# ---------------------------------------------------------------------------
+# Code intelligence (Tree-sitter + hybrid retrieval)
+# ---------------------------------------------------------------------------
+CODE_INDEX_ENABLED = _env_bool("DEVBRAIN_CODE_INDEX_ENABLED", True)
+
+# auto: use hybrid when an embedding provider is configured, otherwise BM25
+# lexical: keep the original knowledge-only lexical path
+# hybrid: use hybrid retrieval when possible, with clear degradation
+RETRIEVAL_MODE = _env("DEVBRAIN_RETRIEVAL_MODE", "auto").strip().lower()
+RETRIEVAL_RRF_K = int(_env("DEVBRAIN_RETRIEVAL_RRF_K", "60"))
+RETRIEVAL_CANDIDATES = int(_env("DEVBRAIN_RETRIEVAL_CANDIDATES", "30"))
+RETRIEVAL_RERANK_CANDIDATES = int(_env("DEVBRAIN_RETRIEVAL_RERANK_CANDIDATES", "20"))
+
+EMBEDDING_PROVIDER = _env("DEVBRAIN_EMBEDDING_PROVIDER", "none").strip().lower()
+EMBEDDING_MODEL = _env("DEVBRAIN_EMBEDDING_MODEL", "")
+EMBEDDING_BASE_URL = _env("DEVBRAIN_EMBEDDING_BASE_URL", "").rstrip("/")
+EMBEDDING_API_KEY = _env("DEVBRAIN_EMBEDDING_API_KEY", "")
+EMBEDDING_TIMEOUT = _env_float("DEVBRAIN_EMBEDDING_TIMEOUT", 60.0)
+EMBEDDING_BATCH_SIZE = int(_env("DEVBRAIN_EMBEDDING_BATCH_SIZE", "64"))
+EMBEDDING_HASH_DIM = int(_env("DEVBRAIN_EMBEDDING_HASH_DIM", "64"))
+
+RERANK_PROVIDER = _env("DEVBRAIN_RERANK_PROVIDER", "none").strip().lower()
+RERANK_MODEL = _env("DEVBRAIN_RERANK_MODEL", "")
+RERANK_BASE_URL = _env("DEVBRAIN_RERANK_BASE_URL", "").rstrip("/")
+RERANK_API_KEY = _env("DEVBRAIN_RERANK_API_KEY", "")
+RERANK_TIMEOUT = _env_float("DEVBRAIN_RERANK_TIMEOUT", 60.0)
+
+# ---------------------------------------------------------------------------
+# Sandbox + auto-fix
+# ---------------------------------------------------------------------------
+# auto uses Docker when available and falls back to the local test runner.
+SANDBOX_MODE = _env("DEVBRAIN_SANDBOX_MODE", "auto").strip().lower()
+SANDBOX_DOCKER_EXECUTABLE = _env("DEVBRAIN_SANDBOX_DOCKER_EXECUTABLE", "docker")
+SANDBOX_PYTHON_IMAGE = _env(
+    "DEVBRAIN_SANDBOX_PYTHON_IMAGE", "devbrain-sandbox-python:3.12"
+)
+SANDBOX_NODE_IMAGE = _env("DEVBRAIN_SANDBOX_NODE_IMAGE", "devbrain-sandbox-node:22")
+SANDBOX_TIMEOUT = _env_float("DEVBRAIN_SANDBOX_TIMEOUT", 180.0)
+SANDBOX_MEMORY = _env("DEVBRAIN_SANDBOX_MEMORY", "512m")
+SANDBOX_CPUS = _env("DEVBRAIN_SANDBOX_CPUS", "1")
+AUTOFIX_ENABLED = _env_bool("DEVBRAIN_AUTOFIX_ENABLED", True)
+AUTOFIX_MAX_ATTEMPTS = max(1, min(3, int(_env("DEVBRAIN_AUTOFIX_MAX_ATTEMPTS", "3"))))
+
 # Make sure the local data directory exists before SQLite opens it.
 DATA_DIR.mkdir(parents=True, exist_ok=True)

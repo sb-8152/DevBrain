@@ -1,0 +1,48 @@
+[
+  {
+    "id": "priority-extension",
+    "query": "老年患者优先挂号的扩展点规则",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": [
+      "knowledge:BUSINESS_DOC:extension-points.md",
+      "knowledge:REQUIREMENT_FEATURE:RH-1001"
+    ]
+  },
+  {
+    "id": "priority-display",
+    "query": "预约挂号结果和页面展示优先标识、优先原因",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": [
+      "knowledge:REQUIREMENT_FEATURE:RH-1001",
+      "knowledge:BUSINESS_DOC:appointment.md",
+      "knowledge:BUSINESS_DOC:extension-points.md"
+    ]
+  },
+  {
+    "id": "military-priority",
+    "query": "军人优先规则的实现",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": ["knowledge:REQUIREMENT_FEATURE:RH-0902"]
+  },
+  {
+    "id": "time-slots",
+    "query": "分时段预约与号源剩余数量",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": ["knowledge:REQUIREMENT_FEATURE:RH-0903"]
+  },
+  {
+    "id": "bdp-separation",
+    "query": "平台与业务分离，定制应用通过扩展点实现",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": [
+      "knowledge:BUSINESS_DOC:appointment.md",
+      "knowledge:BUSINESS_DOC:extension-points.md"
+    ]
+  },
+  {
+    "id": "appointment-capabilities",
+    "query": "挂号创建、查询和列表能力",
+    "kinds": ["REQUIREMENT_FEATURE", "BUSINESS_DOC"],
+    "relevant": ["knowledge:BUSINESS_DOC:appointment.md"]
+  }
+]

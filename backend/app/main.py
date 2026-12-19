@@ -10,7 +10,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
-from . import config, knowledge, llm, permissions, runtimes, serializers
+from . import (
+    code_index,
+    config,
+    knowledge,
+    llm,
+    permissions,
+    retrieval,
+    runtimes,
+    sandbox,
+    serializers,
+)
 from . import tree as tree_module
 from .db import SessionLocal, get_db, init_db
 from .engine import (
@@ -55,14 +65,19 @@ from .writeback import refresh_writeback, serialize_writeback
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    if config.AUTO_SEED:
-        with SessionLocal() as db:
-            if db.query(Region).count() == 0:
-                seed_demo(db)
+    with SessionLocal() as db:
+        if config.AUTO_SEED and db.query(Region).count() == 0:
+            seed_demo(db)
+        if config.CODE_INDEX_ENABLED:
+            from . import code_index
+
+            for region in db.query(Region).all():
+                code_index.ensure_region_index(db, region.id)
+            db.commit()
     yield
 
 
-app = FastAPI(title="DevBrain", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="DevBrain", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -152,7 +167,7 @@ def health(db: Session = Depends(get_db)) -> dict:
     return {
         "status": "ok",
         "service": "DevBrain",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "seeded": region_count > 0,
         "default_runtime": runtime_key,
         "default_model": model_key,
@@ -505,6 +520,109 @@ def search_knowledge(
         query = query.filter(KnowledgeEntry.kind == kind)
     entries = query.order_by(KnowledgeEntry.id.desc()).limit(limit).all()
     return [serializers.serialize_knowledge_entry(entry) for entry in entries]
+
+
+@app.get("/api/knowledge/hybrid-search")
+def search_knowledge_hybrid(
+    q: str = "",
+    kind: str | None = None,
+    limit: int = 8,
+    include_code: bool | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="混合检索仅研发空间可见")
+    response = retrieval.search_hybrid(
+        db,
+        q,
+        region_id=user.region_id,
+        kinds=[kind] if kind else None,
+        include_code=include_code,
+        limit=max(1, min(limit, 50)),
+    )
+    return response.public()
+
+
+@app.get("/api/retrieval/status")
+def retrieval_status(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="检索状态仅研发空间可见")
+    payload = retrieval.retrieval_status()
+    payload["code_index"] = code_index.status(db, user.region_id)
+    return payload
+
+
+@app.get("/api/sandbox/status")
+def sandbox_status(
+    user: User = Depends(get_current_user),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="沙箱状态仅研发空间可见")
+    return sandbox.sandbox_status()
+
+
+# ---------------------------------------------------------------------------
+# Code intelligence / AST index
+# ---------------------------------------------------------------------------
+@app.get("/api/code-index/status")
+def code_index_status(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="代码索引仅研发空间可见")
+    return code_index.status(db, user.region_id)
+
+
+@app.post("/api/code-index/rebuild")
+def code_index_rebuild(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="代码索引仅研发空间可见")
+    result = code_index.index_region(db, user.region_id, force=True)
+    db.commit()
+    return result
+
+
+@app.get("/api/code-index/symbols")
+def code_index_symbols(
+    q: str = "",
+    project: str | None = None,
+    limit: int = 8,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="代码索引仅研发空间可见")
+    if not q.strip():
+        return []
+    return code_index.search_symbols_payload(
+        db,
+        q,
+        region_id=user.region_id,
+        project_name=project,
+        limit=max(1, min(limit, 50)),
+    )
+
+
+@app.get("/api/code-index/call-graph")
+def code_index_call_graph(
+    symbol_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="代码索引仅研发空间可见")
+    graph = code_index.call_graph(db, symbol_id, user.region_id)
+    if graph is None:
+        raise HTTPException(status_code=404, detail="符号不存在")
+    return graph
 
 
 # ---------------------------------------------------------------------------

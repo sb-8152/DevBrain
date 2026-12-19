@@ -16,6 +16,9 @@ os.environ["DEVBRAIN_AUTO_SEED"] = "0"
 os.environ["DEEPSEEK_API_KEY"] = ""
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
+os.environ["DEVBRAIN_EMBEDDING_PROVIDER"] = "none"
+os.environ["DEVBRAIN_RERANK_PROVIDER"] = "none"
+os.environ["DEVBRAIN_SANDBOX_MODE"] = "auto"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from . import config, gitops, knowledge, runtimes
+from . import code_index, config, gitops, knowledge, runtimes
 from .enums import ApplicationType, FeatureStatus, Role, SpaceKind
 from .fixtures import (
     DEMO_FEATURE_CODE,
@@ -277,6 +277,7 @@ def seed_demo(db: Session) -> Region:
         knowledge.index_requirement_feature(db, feature)
     knowledge.index_business_docs(db, region.id)
     knowledge.index_code_files(db, region.id, projects)
+    code_index.index_region(db, region.id)
 
     # Default runtime/model selection. Keep an existing user choice.
     setting = db.query(AppSetting).filter_by(key="default_runtime_model").one_or_none()

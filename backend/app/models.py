@@ -310,6 +310,102 @@ class KnowledgeEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class CodeIndexFile(Base):
+    __tablename__ = "code_index_files"
+    __table_args__ = (
+        UniqueConstraint("project_id", "path", name="uq_code_index_file_path"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    path: Mapped[str] = mapped_column(String(1000))
+    language: Mapped[str] = mapped_column(String(32))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    symbol_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class CodeSymbol(Base):
+    __tablename__ = "code_symbols"
+    __table_args__ = (
+        UniqueConstraint(
+            "file_id",
+            "qualified_name",
+            "kind",
+            "start_line",
+            name="uq_code_symbol_location",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("code_index_files.id", ondelete="CASCADE"), index=True
+    )
+    region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(300))
+    qualified_name: Mapped[str] = mapped_column(String(600), index=True)
+    parent_qualified_name: Mapped[str] = mapped_column(String(600), default="")
+    start_line: Mapped[int] = mapped_column(Integer, default=0)
+    end_line: Mapped[int] = mapped_column(Integer, default=0)
+    signature: Mapped[str] = mapped_column(String(1000), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class CodeCall(Base):
+    __tablename__ = "code_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("code_index_files.id", ondelete="CASCADE"), index=True
+    )
+    region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    caller_symbol_id: Mapped[int | None] = mapped_column(
+        ForeignKey("code_symbols.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    caller_qualified_name: Mapped[str] = mapped_column(String(600), default="")
+    callee_name: Mapped[str] = mapped_column(String(200), index=True)
+    callee_raw: Mapped[str] = mapped_column(String(500), default="")
+    callee_symbol_id: Mapped[int | None] = mapped_column(
+        ForeignKey("code_symbols.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    line: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class EmbeddingVector(Base):
+    __tablename__ = "embedding_vectors"
+    __table_args__ = (
+        UniqueConstraint(
+            "target_type",
+            "target_id",
+            "provider",
+            "model",
+            name="uq_embedding_target_provider_model",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(32), index=True)
+    target_id: Mapped[int] = mapped_column(Integer, index=True)
+    provider: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    dimension: Mapped[int] = mapped_column(Integer, default=0)
+    vector: Mapped[list] = mapped_column(JSON, default=list)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id"), nullable=True, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class HubWriteback(Base):
     __tablename__ = "hub_writebacks"
 

@@ -216,6 +216,44 @@ def apply_edits(repo: Path, edits: list[tuple[str, str]]) -> list[str]:
     return written
 
 
+def apply_edits_overlay(repo: Path, edits: list[tuple[str, str]]) -> list[str]:
+    """Apply full-file edits on top of an already-dirty working tree.
+
+    Initial model edits are intentionally uncommitted while tests run, so the
+    auto-fix loop cannot use the clean-tree apply helper. This variant snapshots
+    every target first and rolls back if any write fails.
+    """
+    normalized: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw_path, content in edits:
+        rel = validate_edit_path(raw_path)
+        if rel in seen:
+            raise GitError(f"Duplicate edit path: {rel}")
+        seen.add(rel)
+        normalized.append((rel, content))
+    backups: dict[Path, str | None] = {}
+    written: list[str] = []
+    try:
+        for rel, content in normalized:
+            target = (repo / rel).resolve()
+            if not str(target).startswith(str(repo.resolve()) + os.sep):
+                raise GitError(f"Resolved path escaped project: {rel}")
+            backups[target] = target.read_text(encoding="utf-8") if target.exists() else None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            written.append(rel)
+    except Exception:
+        for target, previous in backups.items():
+            if previous is None:
+                if target.exists():
+                    target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(previous, encoding="utf-8")
+        raise
+    return written
+
+
 def diff_name_status(repo: Path, base: str, head: str) -> list[dict]:
     completed = run_git(repo, "diff", "--name-status", f"{base}..{head}")
     files: list[dict] = []

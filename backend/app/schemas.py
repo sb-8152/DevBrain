@@ -97,6 +97,11 @@ class CodeDevOutput(StrictModel):
     notes: str = ""
 
 
+class AutoFixOutput(StrictModel):
+    summary: str = ""
+    edits: list[FileEdit] = Field(default_factory=list)
+
+
 class ReviewFinding(StrictModel):
     project_name: str = ""
     rule: str = ""

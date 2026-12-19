@@ -275,6 +275,13 @@ def test_end_to_end_dual_space_human_approval(client):
     assert all(
         item["tests"]["status"] == "PASSED" for item in code_data["projects"]
     )
+    assert all(item["tests"]["mode"] == "local" for item in code_data["projects"])
+    assert all(
+        item["autofix"]["enabled"] is True
+        and item["autofix"]["effective"] is False
+        and "offline stub" in item["autofix"]["skipped_reason"]
+        for item in code_data["projects"]
+    )
     branches = client.get(
         f"/api/instances/{instance_id}/branches", headers=DEV
     ).json()
@@ -285,6 +292,15 @@ def test_end_to_end_dual_space_human_approval(client):
     }
     assert all(item["name"].endswith("feature1001") for item in branches)
     assert all(item["pushed_at"] for item in branches)
+    code_symbols = client.get(
+        "/api/code-index/symbols",
+        params={"q": "elderly_priority_rule"},
+        headers=DEV,
+    )
+    assert code_symbols.status_code == 200, code_symbols.text
+    assert any(
+        item["name"] == "elderly_priority_rule" for item in code_symbols.json()
+    )
     _confirm(client, run4["id"], DEV)
 
     # Stage 5: review.
