@@ -78,3 +78,32 @@ jobs:
           path: frontend/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  container:
+    name: Container build and runtime smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t devbrain:ci .
+
+      - name: Run container and check health
+        run: |
+          docker run -d --name devbrain-ci -p 8000:8000 \
+            -e DEVBRAIN_FORCE_STUB=1 \
+            devbrain:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "container did not become healthy"
+          docker logs devbrain-ci
+          exit 1
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs devbrain-ci || true

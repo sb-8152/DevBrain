@@ -1,0 +1,21 @@
+services:
+  devbrain:
+    build: .
+    image: devbrain:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DEVBRAIN_DATA_DIR: /app/data
+      # The public/self-hosted container defaults to the deterministic offline
+      # demo. Set DEVBRAIN_FORCE_STUB=0 and add model keys to use providers.
+      DEVBRAIN_FORCE_STUB: ${DEVBRAIN_FORCE_STUB:-1}
+      DEVBRAIN_AUTO_SEED: ${DEVBRAIN_AUTO_SEED:-1}
+    volumes:
+      - devbrain-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  devbrain-data:

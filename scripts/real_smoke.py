@@ -1,15 +1,19 @@
-"""Manual end-to-end smoke test using the configured real model provider.
+"""Manual end-to-end smoke test using a real provider or external runtime.
 
-This script intentionally uses real API tokens when a provider key is
-configured.  It writes to an isolated directory under ``data/``.
+This script intentionally uses real API tokens / external runtime commands when
+they are configured.  It writes to an isolated directory under ``data/``.
 
 Run:
     python scripts/real_smoke.py
+    python scripts/real_smoke.py --runtime deepseek-harness
+    python scripts/real_smoke.py --runtime claude-agent
 
-Requires at least one model provider configured in the local ``.env``.
+Requires at least one model provider configured in the local ``.env`` (or the
+selected external runtime command plus its CLI/provider configuration).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 import uuid
@@ -39,13 +43,26 @@ def _check(response, label: str):
     return response.json()
 
 
-def _run(client: TestClient, instance_id: int, stage: str, headers: dict):
+def _run(
+    client: TestClient,
+    instance_id: int,
+    stage: str,
+    headers: dict,
+    *,
+    runtime_key: str | None = None,
+    model_key: str | None = None,
+):
     print(f"-> {stage} ...", flush=True)
+    body: dict[str, str] = {}
+    if runtime_key:
+        body["runtime_key"] = runtime_key
+    if model_key:
+        body["model_key"] = model_key
     run = _check(
         client.post(
             f"/api/instances/{instance_id}/stages/{stage}/runs",
             headers=headers,
-            json={},
+            json=body,
         ),
         stage,
     )
@@ -80,7 +97,17 @@ def _confirm(client: TestClient, run_id: int, headers: dict, body: dict | None =
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run a live seven-stage DevBrain smoke.")
+    parser.add_argument(
+        "--runtime",
+        help="Stage runtime key: stub, native, deepseek-harness, or claude-agent",
+    )
+    parser.add_argument("--model", help="Model key for the native runtime")
+    args = parser.parse_args()
+    run_options = {"runtime_key": args.runtime, "model_key": args.model}
     print(f"data directory: {DATA_ROOT}")
+    if args.runtime:
+        print(f"stage runtime override: {args.runtime}")
     with TestClient(app) as client:
         health = client.get("/api/health").json()
         print(f"health: {health}")
@@ -99,22 +126,26 @@ def main() -> int:
             f"instance {instance_id}: runtime={brain['runtime_key']} model={brain['model_key']}"
         )
 
-        run1 = _run(client, instance_id, "REQUIREMENT_DESCRIPTION", DELIVERY)
+        run1 = _run(
+            client, instance_id, "REQUIREMENT_DESCRIPTION", DELIVERY, **run_options
+        )
         _confirm(client, run1["id"], DELIVERY)
 
-        run2 = _run(client, instance_id, "REQUIREMENT_EXTRACTION", DELIVERY)
+        run2 = _run(
+            client, instance_id, "REQUIREMENT_EXTRACTION", DELIVERY, **run_options
+        )
         _confirm(client, run2["id"], DELIVERY)
 
-        run3 = _run(client, instance_id, "SOLUTION_DESIGN", DEV)
+        run3 = _run(client, instance_id, "SOLUTION_DESIGN", DEV, **run_options)
         options = run3["approval"]["options"]
         recommended = next((item["id"] for item in options if item["recommended"]), None)
         print(f"   design options={[item['id'] for item in options]}, recommended={recommended}")
         _confirm(client, run3["id"], DEV, {"selected_option": recommended})
 
-        run4 = _run(client, instance_id, "CODE_DEVELOPMENT", DEV)
+        run4 = _run(client, instance_id, "CODE_DEVELOPMENT", DEV, **run_options)
         _confirm(client, run4["id"], DEV)
 
-        run5 = _run(client, instance_id, "CODE_REVIEW", DEV)
+        run5 = _run(client, instance_id, "CODE_REVIEW", DEV, **run_options)
         review = next(
             artifact
             for artifact in run5["artifacts"]
@@ -123,10 +154,12 @@ def main() -> int:
         print(f"   review overall={review['data'].get('overall')}")
         _confirm(client, run5["id"], DEV)
 
-        run6 = _run(client, instance_id, "TEST_PLAN", DEV)
+        run6 = _run(client, instance_id, "TEST_PLAN", DEV, **run_options)
         _confirm(client, run6["id"], DEV)
 
-        run7 = _run(client, instance_id, "DEPLOYMENT_VERIFICATION", DEV)
+        run7 = _run(
+            client, instance_id, "DEPLOYMENT_VERIFICATION", DEV, **run_options
+        )
         _confirm(client, run7["id"], DEV)
 
         final = _check(
