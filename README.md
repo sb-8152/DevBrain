@@ -3,11 +3,11 @@
 [![CI](https://github.com/sb-8152/DevBrain/actions/workflows/ci.yml/badge.svg)](https://github.com/sb-8152/DevBrain/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-DevBrain is an open-source agent-native R&D OS demo. It orchestrates requirement description → requirement extraction → solution design → code development → code review → test plan → deployment verification. Product-tree context, dual spaces, human approvals, switchable runtimes/models, per-project branch push, AST/hybrid code intelligence, Docker sandboxing with bounded auto-fix, and prompt/token/time tracing.
+DevBrain is an open-source agent-native R&D OS demo. It orchestrates requirement description → requirement extraction → solution design → code development → code review → test plan → deployment verification. Product-tree context, dual spaces, human approvals, switchable runtimes/models, per-project branch push, AST/hybrid code intelligence, Docker sandboxing with bounded auto-fix, structured product references, live similar-requirement suggestions, a BDP relationship view, and maintenance UI for product-tree and knowledge assets.
 
 > A clean-room demo: all repositories, requirements, hospitals, application names, and business rules are synthetic. No internal systems, customer data, or proprietary source code are used. The demo UI is in Chinese; API field names and this README are in English.
 
-Current release: **v1.2.0** · [Release roadmap](docs/ROADMAP.md)
+Current release: **v1.3.0** · [Release roadmap](docs/ROADMAP.md)
 
 | Dashboard | Brain workspace |
 | --- | --- |
@@ -24,6 +24,9 @@ Current release: **v1.2.0** · [Release roadmap](docs/ROADMAP.md)
 - **Dual-space permissions.** Delivery owns stages 1–2 and sees only those two stages. R&D sees all seven. R&D can view delivery's stages but cannot run or confirm them. After handoff, Delivery sees a neutral "in progress" instance status rather than R&D's internal confirmation state.
 - **BDP-style product tree (platform/business separation).** The tree is **Region → Application (`PLATFORM` / `BUSINESS` / `CUSTOM`) → Project**. Platform capabilities, business applications, and hospital-specific custom logic are kept separate through dependencies and extension points. The system can read all sample code, but design and coding target projects from the current region's product tree.
 - **Requirement Hub writeback.** Process, code changes, elapsed time, tokens, and required delivery configuration are written back to the feature's Hub record.
+- **Structured product references while authoring.** Requirement create/edit dialogs can attach applications, projects, and extension points from a names-only catalog. References are stored relationally and injected as an explicit context section into extraction and design prompts. Delivery can use this minimal catalog without gaining access to the full product tree.
+- **Live similar requirements.** A debounced, region-scoped suggestion endpoint searches historical features while the user types in the create/edit dialog, excludes the current feature, and returns feature IDs alongside similarity and snippet details.
+- **BDP relationship view and maintenance.** The R&D product-tree page switches between card and dependency-graph views grouped by `PLATFORM` / `BUSINESS` / `CUSTOM`. R&D can maintain applications, projects (with a generated starter repository), extension points, and dependencies, and can create/edit/delete business-document and manual knowledge assets. Deletion is guarded against dependent rows, R&D branches, deployments, and requirement references.
 - **Branch and test automation.** Code development creates one branch per affected project using `<project>_feature<id>`, runs build/tests (in a Docker sandbox when available, otherwise with an explicit local fallback), commits, and pushes to a local bare remote.
 - **AST code index.** Tree-sitter parses Python, JavaScript, and TypeScript into function/class chunks, stores symbols and call relationships, and updates incrementally by file content hash. The index is scoped to the R&D space and exposed through read/rebuild APIs.
 - **Hybrid retrieval.** The original BM25 service remains the default fallback. A hybrid path adds pluggable embedding recall, RRF fusion, optional reranking, vector caching, and Recall@K/MRR/nDCG evaluation. Without an embedding provider the result explicitly reports BM25 mode and degraded vector recall.
@@ -98,6 +101,24 @@ python scripts/eval_retrieval.py --provider config --k 3  # configured real prov
 
 See [docs/CODE_INTELLIGENCE.md](docs/CODE_INTELLIGENCE.md) for configuration, providers, APIs, failure classes, degradation rules, and the offline evaluation results.
 
+## Product context UX (V1.3)
+
+V1.3 turns the product tree from read-only context into an authoring and maintenance surface:
+
+| Structured requirement context | BDP relationship view |
+| --- | --- |
+| ![Structured requirement context](docs/screenshots/product-context.png) | ![BDP relationship view](docs/screenshots/bdp-relationships.png) |
+
+
+- **Structured references.** `POST/PATCH /api/requirement-hub/features` accepts `product_refs` as `{ref_type, ref_id}` pairs (`APPLICATION`, `PROJECT`, `EXTENSION_POINT`). The server validates IDs against the current region, stores a snapshot label/parent label in `feature_product_references` (an additive table), returns them in feature list/detail payloads, and feeds them into extraction/design prompts. Renaming an application or extension point updates stored reference labels.
+- **Minimal Delivery catalog.** `GET /api/requirement-hub/product-ref-options` is available to authenticated demo identities and returns only names, IDs, and types. The full tree with dependencies, BDP view, and maintenance remains R&D-only. Existing permission checks on `/api/regions/{id}/product-tree` and `/api/knowledge/search` are unchanged.
+- **Live suggestions.** `GET /api/requirement-hub/similar-suggestions` is region-scoped, excludes the current feature code, enforces a minimum query length, and returns `feature_id` plus status. The authoring dialogs debounce input by 350 ms and show results inline.
+- **BDP relationship view.** The product-tree page renders an SVG dependency graph with columns for platform, business, and custom applications, plus lists of application dependencies and extension points.
+- **Product-tree maintenance.** R&D can add/edit/delete applications, projects, extension points, and dependencies from a maintenance drawer. Creating a project initializes a minimal Git starter repository (Python or JavaScript), registers its test command and default branch, and updates the code index. Deletion refuses to orphan projects, branches, deployments, or requirement references.
+- **Knowledge maintenance.** R&D can create and manage `BUSINESS_DOC` and `MANUAL` knowledge assets, edit their content, and delete them. Generated requirement, code, and stage-artifact entries are read-only through the maintenance API.
+
+The new backend modules are `backend/app/product_context.py` and `backend/app/catalog.py`; the new frontend components are `RequirementContext.tsx`, `BdpRelationshipView.tsx`, and `ProductTreeAdmin.tsx`. The feature is covered by backend tests for reference validation, region scoping, prompt context, CRUD, deletion guards, and knowledge maintenance, plus browser E2E coverage for references, suggestions, BDP view, maintenance, and knowledge CRUD.
+
 ## Quick start
 
 Requirements: **Python 3.12+**, **Node.js 20+**, **pnpm 11+** (the committed `frontend/pnpm-workspace.yaml` uses pnpm 11's `allowBuilds` setting). The stack has been exercised on Windows with Python 3.12, Node.js 24, and pnpm 11.
@@ -138,6 +159,17 @@ pnpm dev
 
 Open <http://127.0.0.1:5173>; Vite proxies `/api` to `127.0.0.1:8000`.
 
+### Container alternative
+
+With Docker Engine/Compose available, the same app can be run as one container:
+
+```bash
+docker compose up --build
+# open http://localhost:8000
+```
+
+The image builds the console, installs Python and Node runtime dependencies, and persists SQLite plus local Git repositories under `/app/data`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for image publishing and public-hosting guidance, including the explicit demo-authentication and stub-mode cautions.
+
 ### Demo identities
 
 The UI has a top-right identity switcher. It is backed by a demo `X-User` header; there is no real login.
@@ -170,7 +202,7 @@ Selection precedence is per-run override → instance default → global default
 
 The model gateway supports DeepSeek, Anthropic Claude, and any OpenAI-compatible endpoint; profiles and model IDs come from `.env`. With no provider key the seed picks `stub`; with a valid provider it prefers `native` and the configured default model. The stub emits token estimates, not real API usage. It also emits a clearly labelled synthetic reasoning event so the offline demo can show the reasoning panel; real model reasoning is shown when a provider returns it.
 
-The external runtime adapters are included as integration scaffolding and are not exercised by the automated tests. Tested provider path: DeepSeek via the native runtime. Real model output can still fail tests or review; that is expected, and every result remains behind human approval.
+The external runtime adapters are covered by deterministic contract tests that exercise stdin prompt delivery, environment model hints, stdout JSON envelope normalization, and the availability matrix. Tested provider wire contracts cover DeepSeek/OpenAI-compatible and Anthropic request/usage parsing without making network calls. Live DeepSeek Harness/Claude runs still require a configured command or CLI and real credentials; real model output can still fail tests or review, and every result remains behind human approval.
 
 Embedding and rerank providers (`DEVBRAIN_EMBEDDING_*`, `DEVBRAIN_RERANK_*`) are independent from chat runtime/model selection. With no embedding provider, retrieval stays on BM25 and reports `embedding.used: false`. Docker sandbox selection (`DEVBRAIN_SANDBOX_MODE`) is independent as well; without Docker, code development uses the existing local test runner and records the fallback. Auto-fix only runs with a non-degraded Docker sandbox and a non-stub runtime.
 
@@ -183,11 +215,12 @@ Embedding and rerank providers (`DEVBRAIN_EMBEDDING_*`, `DEVBRAIN_RERANK_*`) are
 | View stages 1–2 and their artifacts | Yes | Yes |
 | Run / confirm stages 1–2 | Yes | No |
 | View / run / confirm stages 3–7 | No | Yes |
-| Product tree, knowledge search, runtime settings | No | Yes |
+| Product tree, BDP view, maintenance, knowledge search/CRUD, runtime settings | No | Yes |
+| Product-reference catalog & live similar suggestions while authoring | Yes | Yes |
 | Requirement Hub writeback | Yes | Yes |
 | Full stage trace | Redacted for stages 1–2 | Yes |
 
-The permission boundary is enforced by the API, not just by hidden menu items. The UI switcher changes the demo identity; a production deployment should replace it with real authentication and authorization.
+The permission boundary is enforced by the API, not just by hidden menu items. Delivery's access to the names-only product-reference catalog and region-scoped similar-suggestion endpoint does not open the full product tree or knowledge base. The UI switcher changes the demo identity; a production deployment should replace it with real authentication and authorization.
 
 ## How it is built
 
@@ -195,6 +228,7 @@ The permission boundary is enforced by the API, not just by hidden menu items. T
 - **Frontend:** React 18, Vite, TypeScript, Ant Design 5, TanStack Query, React Router, Markdown rendering with sanitization.
 - **Agent engine:** a custom stage state machine for the seven-stage lifecycle and human approval. Stage 5 runs an internal LangGraph fan-out/fan-in review subgraph (Reviewer, Security, Style → Supervisor). Runs move through `RUNNING → AWAITING_CONFIRMATION → CONFIRMED / REJECTED / FAILED / STALE`. Model output is validated against a Pydantic schema; invalid JSON triggers retries. Tokens and duration are recorded per run and aggregated per instance and visible stage set.
 - **Model gateway and runtimes:** `backend/app/llm.py` holds provider and model profiles; `backend/app/runtimes.py` resolves the stage runtime/model and runs external CLI adapters. DeepSeek's JSON mode is used when available.
+- **Product context and maintenance:** `backend/app/product_context.py` validates, stores, serializes, and prompts with structured product references; `backend/app/catalog.py` implements guarded maintenance for applications, projects, extension points, and dependencies, including starter-repository creation. `backend/app/knowledge.py` adds manual knowledge-asset create/update/delete.
 - **Local Git:** `backend/app/gitops.py` initializes repositories from `demo/sample_repos`, creates per-project branches, applies atomic/overlay file edits, commits, pushes to bare remotes under `data/remotes`, and returns diffs and change lists. Code-development build/tests and auto-fix use the sandbox abstraction.
 - **Knowledge and code intelligence:** `backend/app/knowledge.py` keeps the original deterministic lexical retrieval (ASCII words plus Chinese character bigrams) as the fallback. `backend/app/code_index.py` extracts symbols and call edges with Tree-sitter; `backend/app/retrieval.py` and `backend/app/embeddings.py` add hybrid BM25 + vector retrieval, vector caching, RRF, optional reranking, and evaluation. The offline stub stays on the lexical path.
 - **Sandbox and repair:** `backend/app/sandbox.py` runs build/tests in Docker when available or falls back to the existing local test runner. `backend/app/autofix.py` classifies failures and runs up to three repair attempts. The bundled sandbox images and offline evaluation harness live under `docker/` and `scripts/`.
@@ -206,12 +240,15 @@ The main source directories:
 
 ```text
 backend/app/     API, stage engine, LangGraph review, AST code index, hybrid retrieval,
-                 sandbox/auto-fix, model gateway, Git, knowledge, review, writeback, seed
-backend/tests/   workflow, permissions, review, code index, retrieval, sandbox and auto-fix
-frontend/src/    console shell, Hub, Brain workspace, trace drawer, settings
+                 sandbox/auto-fix, model gateway, Git, knowledge, product context,
+                 product-tree maintenance, review, writeback, seed
+backend/tests/   workflow, permissions, review, code index, retrieval, sandbox, auto-fix,
+                 product context, maintenance and runtime contracts
+frontend/src/    console shell, Hub, Brain workspace, trace drawer, BDP/admin components, settings
 docker/          sandbox Dockerfiles
 demo/            synthetic sample repositories, fixtures, business docs, retrieval eval set
 scripts/         real-provider smoke and offline retrieval evaluation
+docs/            deployment, roadmap, code-intelligence notes, screenshots
 ```
 
 ## Tests
@@ -232,7 +269,7 @@ pnpm test
 pnpm build
 ```
 
-The backend suite covers authentication, runtime profiles, dual-space permissions, every stage end-to-end with approvals, rejection and feedback carry-over, branch creation and push, stale propagation, Hub writeback, review rules, and the parallel review graph (including concurrent lane execution, failure isolation, invalid JSON retries, and token aggregation). It also covers AST symbol/call extraction and incremental updates, BM25/vector/RRF/rerank retrieval, provider degradation, evaluation metrics, Docker command construction, no-Docker fallback, failure classification, the three-attempt auto-fix cap, and per-attempt token/time recording. The frontend tests cover formatting, stage selection, runtime/model validity, and review agent labels.
+The backend suite covers authentication, runtime profiles, dual-space permissions, every stage end-to-end with approvals, rejection and feedback carry-over, branch creation and push, stale propagation, Hub writeback, review rules, and the parallel review graph (including concurrent lane execution, failure isolation, invalid JSON retries, and token aggregation). It also covers AST symbol/call extraction and incremental updates, BM25/vector/RRF/rerank retrieval, provider degradation, evaluation metrics, Docker command construction, no-Docker fallback, failure classification, the three-attempt auto-fix cap, and per-attempt token/time recording. V1.3 coverage adds structured product-reference validation and prompt context, region-scoped live suggestions, product-tree CRUD and deletion guards, starter-repository creation, label maintenance, and knowledge-asset CRUD/read-only rules. Provider/model wire contracts and the external runtime adapter contract are tested with deterministic fakes. The frontend tests cover formatting, stage selection, runtime/model validity, knowledge/kind labels, product-reference labels, and review agent labels.
 
 Browser smoke tests use Playwright, the built console, and a fresh offline-stub backend with a fresh data directory:
 
@@ -243,15 +280,17 @@ pnpm exec playwright install chromium
 pnpm e2e
 ```
 
-The E2E run starts its own backend on port 8011 and does not use your local demo database. It covers R&D/delivery visibility, the reasoning/tool trace drawer, the parallel review cards and per-agent traces, delivery trace redaction, requirement creation, Brain creation, and the stage-1 run and approval dialogs. CI runs the backend tests, frontend checks, and browser smoke tests on pushes and pull requests.
+The E2E run starts its own backend on port 8011 and does not use your local demo database. It covers R&D/delivery visibility, the reasoning/tool trace drawer, the parallel review cards and per-agent traces, delivery trace redaction, requirement creation, live similar suggestions, structured product-reference selection, Brain creation, and the stage-1 run and approval dialogs. The V1.3 suite also covers the BDP relationship view, product-tree maintenance (application and starter-project creation), and knowledge-asset create/edit/delete. CI runs the backend tests, frontend checks, browser smoke tests, and a container build/runtime health smoke on pushes and pull requests.
 
 A real-provider smoke test is available (it consumes real API tokens and writes to an isolated `data/smoke-*` directory):
 
 ```bash
 .venv/bin/python scripts/real_smoke.py
+.venv/bin/python scripts/real_smoke.py --runtime deepseek-harness
+.venv/bin/python scripts/real_smoke.py --runtime claude-agent
 ```
 
-On Windows the executable is `.venv\Scripts\python.exe`.
+The external-runtime variants require the selected command/CLI and its provider configuration; the script writes to a fresh `data/smoke-*` directory and never uses the local demo database. On Windows the executable is `.venv\Scripts\python.exe`.
 
 The offline retrieval evaluation runs without an embedding key:
 
@@ -262,6 +301,17 @@ The offline retrieval evaluation runs without an embedding key:
 
 The `hash` provider is deterministic and intended for evaluation plumbing, not semantic quality. Use `--provider config` with a configured embedding provider for a real comparison. Unit tests and the local E2E suite run without Docker and without external provider keys; the Docker runner path and fallback are exercised with fake runners in unit tests.
 
+## Integration hardening and deployment (V1.4 code-level)
+
+The V1.4 integration-hardening work that does not require external infrastructure is included:
+
+- **Provider/model registry regression.** Tests cover DeepSeek, Anthropic, and OpenAI-compatible profile availability, default-model preference, and the runtime availability matrix. Deterministic wire-contract tests verify OpenAI-compatible chat payloads (including JSON mode) and Anthropic Messages payloads and usage parsing.
+- **External adapter contracts.** Deterministic subprocess tests verify that the `deepseek-harness` and `claude-agent` adapters deliver the prompt on stdin, pass the model hint and runtime name in the child environment, normalize Claude-style and generic JSON envelopes, and report availability based on configured commands.
+- **Container packaging.** The root `Dockerfile` builds the React console and serves it from the FastAPI process. The final image includes Git and Node so the offline demo's Git and JavaScript sample-test paths work. `docker-compose.yml` provides a persistent `/app/data` volume and defaults to stub mode. CI adds a container build plus `/api/health` runtime smoke.
+- **Public-deployment guidance.** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers self-hosting, image publishing, Render/Railway/Fly/VPS options, persistence, demo-mode cautions, and the boundary between tested code and live deployment checks.
+
+**Not performed in this repository environment:** live DeepSeek Harness/Claude CLI runs, full live provider stage runs, a live Docker sandbox run, and an actual public demo URL. These require installed CLIs/provider configuration, a Docker daemon, and hosting credentials respectively. A minimal native DeepSeek connectivity check was also run during release preparation and returned API usage, but that is not a substitute for the full live checks. The code paths are covered by deterministic tests and packaged for those environments; their results must not be reported as live-verified until they are run there.
+
 ## Scope and limitations
 
 This is a **local-first demo**, not a production control plane. Intentionally simulated or simplified:
@@ -271,7 +321,8 @@ This is a **local-first demo**, not a production control plane. Intentionally si
 - Git repositories and "remote" pushes are local. No external repository is modified.
 - Authentication is the demo identity switch. SSO, RBAC, audit retention, and compliance controls are not implemented.
 - The offline stub supports only the bundled `RH-1001` scenario. It keeps the original local test path and gives retrieval the original lexical path; it does not call embedding, rerank, or auto-fix providers.
-- External runtime adapters are integration scaffolding and are not part of the tested V1 path.
+- External runtime adapters have deterministic stdin/stdout contract coverage, but live DSH/Claude CLI runs are not part of the local CI path and require configured commands plus real credentials.
+- The container recipe and public-deployment instructions are included, but no public demo URL is managed by this repository and no live public deployment is asserted by CI.
 - Docker execution requires Docker Desktop/daemon and prebuilt sandbox images. Tests without a Docker daemon use the explicit local fallback and fake-runner coverage; a live Docker build/test run must be verified on a host that has Docker. The bundled sandbox images have no network; project dependencies must be baked into an image or vendored.
 - The AST call graph is static and resolves by name/scope; dynamic dispatch and third-party calls remain unresolved. The hybrid retrieval store uses brute-force cosine similarity over SQLite JSON vectors for the demo, not a production vector database.
 - Embedding and rerank providers are optional. Without a configured embedding key, retrieval explicitly falls back to BM25; the deterministic `hash` provider is for offline tests/evaluation, not semantic search quality.
