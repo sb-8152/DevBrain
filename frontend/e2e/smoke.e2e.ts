@@ -160,9 +160,16 @@ test('delivery creates a requirement, R&D creates a Brain, delivery runs stage 1
   await page.getByLabel('需求描述').fill(
     '预约成功后提醒复诊时间，并展示复诊入口；需求应引用注册预约能力。',
   )
+  await expect(page.locator('.similar-live-box .similar-item').first()).toBeVisible()
+  await page.locator('.ant-modal .ant-select').first().click()
+  await page.locator('.ant-select-item-option', { hasText: 'registration-service' }).click()
+  await page.keyboard.press('Escape')
   await page.locator('.ant-modal-footer button', { hasText: '创建需求' }).click()
   await page.waitForURL(/\/hub\/\d+$/)
   await expect(page.locator('h1.page-title')).toContainText('E2E 预约复诊提醒')
+  await expect(page.locator('.panel-card', { hasText: '产品树引用' }).first()).toContainText(
+    'registration-service',
+  )
   const featureUrl = page.url()
 
   await switchUser(page, '研发工程师 · 研发空间', '研发空间')
@@ -190,4 +197,69 @@ test('delivery creates a requirement, R&D creates a Brain, delivery runs stage 1
   await page.locator('.approval-panel button.ant-btn-primary').click()
   await expect(page.locator('.approval-panel')).toHaveCount(0)
   await expect(page.locator('.run-header')).toContainText('已确认')
+})
+
+test('BDP relationship view, product-tree maintenance, and knowledge maintenance', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await switchUser(page, '研发工程师 · 研发空间', '研发空间')
+
+  await page.goto('/product-tree')
+  await expect(page.locator('h1.page-title')).toContainText('产品树与 BDP')
+  await page.locator('.ant-segmented-item', { hasText: 'BDP 关系视图' }).click()
+  await expect(page.locator('svg[aria-label="BDP 应用依赖关系图"]')).toBeVisible()
+  await expect(page.locator('.bdp-canvas')).toContainText('预约挂号')
+  await page.locator('.ant-segmented-item', { hasText: '卡片视图' }).click()
+
+  await page.locator('button', { hasText: '维护产品树' }).click()
+  const drawer = page.locator('.ant-drawer-content')
+  await expect(drawer).toBeVisible()
+  await drawer.locator('button', { hasText: '新增应用' }).click()
+  let modal = page.locator('.ant-modal')
+  await expect(modal).toBeVisible()
+  await modal.getByLabel('应用名称').fill('E2E 维护应用')
+  await modal.locator('.ant-modal-footer button.ant-btn-primary').click()
+  await expect(modal).toBeHidden()
+  await expect(drawer).toContainText('E2E 维护应用')
+
+  await drawer.locator('.ant-tabs-tab', { hasText: '工程' }).click()
+  await drawer.locator('button', { hasText: '新增工程' }).click()
+  modal = page.locator('.ant-modal')
+  await expect(modal).toBeVisible()
+  await modal.locator('.ant-select').first().click()
+  await page
+    .locator('.ant-select-item-option', { hasText: 'E2E 维护应用' })
+    .last()
+    .click()
+  await modal.getByLabel('工程名称').fill('e2e-maintenance-project')
+  await modal.locator('.ant-modal-footer button.ant-btn-primary').click()
+  await expect(modal).toBeHidden()
+  await expect(drawer).toContainText('e2e-maintenance-project')
+  await page.locator('.ant-drawer-close').click()
+
+  await page.goto('/knowledge')
+  await expect(page.locator('h1.page-title')).toContainText('知识库')
+  await page.locator('button', { hasText: '新建知识资产' }).click()
+  modal = page.locator('.ant-modal')
+  await expect(modal).toBeVisible()
+  await modal.getByLabel('标题').fill('E2E 维护知识')
+  await modal.getByLabel('内容').fill('这是一条由 E2E 创建并维护的业务知识。')
+  await modal.locator('.ant-modal-footer button.ant-btn-primary').click()
+  await expect(modal).toBeHidden()
+  let card = page.locator('.knowledge-card', { hasText: 'E2E 维护知识' }).first()
+  await expect(card).toBeVisible()
+  await card.locator('button', { hasText: /编\s*辑/ }).click()
+  modal = page.locator('.ant-modal')
+  await expect(modal).toBeVisible()
+  await modal.getByLabel('标题').fill('E2E 维护知识（已编辑）')
+  await modal.locator('.ant-modal-footer button.ant-btn-primary').click()
+  await expect(modal).toBeHidden()
+  card = page.locator('.knowledge-card', { hasText: 'E2E 维护知识（已编辑）' }).first()
+  await expect(card).toBeVisible()
+  await card.locator('button', { hasText: /删\s*除/ }).click()
+  await page.locator('.ant-popconfirm .ant-btn-primary').click()
+  await expect(
+    page.locator('.knowledge-card', { hasText: 'E2E 维护知识（已编辑）' }),
+  ).toHaveCount(0)
 })

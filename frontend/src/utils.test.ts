@@ -7,6 +7,7 @@ import {
   isRuntimeChoiceValid,
   knowledgeKindLabel,
   nextStageFor,
+  productReferenceTypeLabel,
   reviewAgentLabel,
   statusLabel,
   tokenSourceLabel,
@@ -57,10 +58,15 @@ describe('format helpers', () => {
     expect(reviewAgentLabel('security')).toBe('Security（安全）')
     expect(reviewAgentLabel('supervisor')).toBe('Supervisor')
     expect(reviewAgentLabel('custom-agent')).toBe('custom-agent')
+    expect(productReferenceTypeLabel('APPLICATION')).toBe('应用')
+    expect(productReferenceTypeLabel('PROJECT')).toBe('工程')
+    expect(productReferenceTypeLabel('EXTENSION_POINT')).toBe('扩展点')
+    expect(productReferenceTypeLabel('OTHER')).toBe('OTHER')
   })
 
   it('maps knowledge kinds', () => {
     expect(knowledgeKindLabel('CODE')).toBe('代码')
+    expect(knowledgeKindLabel('MANUAL')).toBe('手工知识')
     expect(knowledgeKindLabel('SOLUTION_DESIGN')).toBe('方案设计')
     expect(knowledgeKindLabel('CUSTOM_KIND')).toBe('CUSTOM_KIND')
   })

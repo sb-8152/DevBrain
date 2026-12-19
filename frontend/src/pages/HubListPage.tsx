@@ -23,6 +23,10 @@ import { useSession } from '../session'
 import type { Feature, FeatureCreateRequest } from '../types'
 import { PageHeader, Panel, StatusTag } from '../components/ui'
 import {
+  ProductReferenceSelect,
+  SimilarSuggestions,
+} from '../components/RequirementContext'
+import {
   formatDuration,
   formatTokens,
   isFullWriteback,
@@ -46,6 +50,8 @@ export default function HubListPage() {
   const { isDelivery, isRD } = useSession()
   const [createOpen, setCreateOpen] = useState(false)
   const [form] = Form.useForm<FeatureCreateRequest>()
+  const watchedTitle = Form.useWatch('title', form) ?? ''
+  const watchedDescription = Form.useWatch('description', form) ?? ''
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['features'],
     queryFn: api.listFeatures,
@@ -234,7 +240,8 @@ export default function HubListPage() {
       <Modal
         open={createOpen}
         title="新建需求功能"
-        width={640}
+        width={760}
+        styles={{ body: { maxHeight: '68vh', overflowY: 'auto' } }}
         onCancel={() => {
           if (!createFeatureMutation.isPending) {
             setCreateOpen(false)
@@ -287,6 +294,21 @@ export default function HubListPage() {
               placeholder="写清目标、范围和验收标准；可以引用产品树中的功能。"
               maxLength={4000}
             />
+          </Form.Item>
+          <Form.Item
+            label="引用产品树"
+            name="product_refs"
+            extra="可选。选择相关应用、工程或扩展点，会作为结构化上下文传给后续需求提取与方案设计。"
+          >
+            <ProductReferenceSelect />
+          </Form.Item>
+          <Form.Item label="相似需求建议" tooltip="输入标题或描述后实时检索历史需求">
+            <div className="similar-live-box">
+              <SimilarSuggestions
+                text={`${watchedTitle}\n${watchedDescription}`}
+                limit={4}
+              />
+            </div>
           </Form.Item>
           <Form.Item
             label="需求编号（可选）"

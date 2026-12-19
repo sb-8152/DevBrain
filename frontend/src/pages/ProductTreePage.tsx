@@ -1,5 +1,9 @@
-import { Card, Col, Empty, Result, Row, Space, Spin, Tag, Typography } from 'antd'
+import { useState } from 'react'
+import { Button, Card, Col, Empty, Result, Row, Segmented, Space, Spin, Tag, Typography } from 'antd'
+import { SettingOutlined } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
+import BdpRelationshipView from '../components/BdpRelationshipView'
+import ProductTreeAdmin from '../components/ProductTreeAdmin'
 import { api, apiErrorMessage } from '../api'
 import { useSession } from '../session'
 import { PageHeader } from '../components/ui'
@@ -13,6 +17,8 @@ const TYPE_COLORS: Record<string, string> = {
 
 export default function ProductTreePage() {
   const { user } = useSession()
+  const [view, setView] = useState<'cards' | 'relations'>('cards')
+  const [adminOpen, setAdminOpen] = useState(false)
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['product-tree', user.region_id],
     queryFn: () => api.getProductTree(user.region_id),
@@ -46,6 +52,21 @@ export default function ProductTreePage() {
             大区 → 应用 → 工程。平台与业务分离、业务与业务分离；定制应用通过扩展点实现医院差异。
           </>
         }
+        extra={
+          <Space wrap>
+            <Segmented
+              value={view}
+              onChange={(value) => setView(value as 'cards' | 'relations')}
+              options={[
+                { value: 'cards', label: '卡片视图' },
+                { value: 'relations', label: 'BDP 关系视图' },
+              ]}
+            />
+            <Button icon={<SettingOutlined />} onClick={() => setAdminOpen(true)}>
+              维护产品树
+            </Button>
+          </Space>
+        }
       />
       <div className="tree-legend">
         <Tag color="blue">平台应用 · 基础能力包</Tag>
@@ -56,6 +77,8 @@ export default function ProductTreePage() {
       </div>
       {data.applications.length === 0 ? (
         <Empty description="当前大区还没有产品树" />
+      ) : view === 'relations' ? (
+        <BdpRelationshipView applications={data.applications} />
       ) : (
         <Row gutter={[16, 16]}>
           {data.applications.map((application) => (
@@ -123,6 +146,12 @@ export default function ProductTreePage() {
           ))}
         </Row>
       )}
+      <ProductTreeAdmin
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        tree={data}
+        regionId={user.region_id}
+      />
     </>
   )
 }

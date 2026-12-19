@@ -31,6 +31,11 @@ import {
   StatusTag,
 } from '../components/ui'
 import {
+  ProductReferenceSelect,
+  ProductReferenceTags,
+  SimilarSuggestions,
+} from '../components/RequirementContext'
+import {
   formatDateTime,
   formatDuration,
   formatTokens,
@@ -121,6 +126,8 @@ export default function HubDetailPage() {
   const { isDelivery, isRD } = useSession()
   const [editOpen, setEditOpen] = useState(false)
   const [editForm] = Form.useForm<FeaturePatchRequest>()
+  const editTitle = Form.useWatch('title', editForm) ?? ''
+  const editDescription = Form.useWatch('description', editForm) ?? ''
 
   const { data: feature, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['feature', featureId],
@@ -185,6 +192,7 @@ export default function HubDetailPage() {
     editForm.setFieldsValue({
       title: feature.title,
       description: feature.description,
+      product_refs: feature.product_refs,
     })
     setEditOpen(true)
   }
@@ -236,6 +244,12 @@ export default function HubDetailPage() {
             ) : (
               <EmptyBlock description="暂无需求描述" />
             )}
+          </Panel>
+          <Panel
+            title="产品树引用"
+            extra={<span className="muted">{feature.product_refs.length} 项</span>}
+          >
+            <ProductReferenceTags references={feature.product_refs} />
           </Panel>
           <Panel
             className="similar-panel"
@@ -333,7 +347,8 @@ export default function HubDetailPage() {
       <Modal
         open={editOpen}
         title="编辑需求功能"
-        width={680}
+        width={760}
+        styles={{ body: { maxHeight: '68vh', overflowY: 'auto' } }}
         onCancel={() => {
           if (!patchMutation.isPending) {
             setEditOpen(false)
@@ -384,6 +399,22 @@ export default function HubDetailPage() {
           </Form.Item>
           <Form.Item label="需求描述" name="description">
             <Input.TextArea rows={8} maxLength={4000} />
+          </Form.Item>
+          <Form.Item
+            label="引用产品树"
+            name="product_refs"
+            extra="选择相关应用、工程或扩展点，会作为结构化上下文传给后续需求提取与方案设计。"
+          >
+            <ProductReferenceSelect />
+          </Form.Item>
+          <Form.Item label="相似需求建议" tooltip="输入标题或描述后实时检索历史需求">
+            <div className="similar-live-box">
+              <SimilarSuggestions
+                text={`${editTitle}\n${editDescription}`}
+                excludeFeatureCode={feature.code}
+                limit={4}
+              />
+            </div>
           </Form.Item>
         </Form>
       </Modal>

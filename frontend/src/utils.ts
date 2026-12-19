@@ -99,6 +99,17 @@ export function reviewAgentLabel(agent: string | null | undefined): string {
   return REVIEW_AGENT_LABELS[agent] ?? agent
 }
 
+export const PRODUCT_REFERENCE_TYPE_LABELS: Record<string, string> = {
+  APPLICATION: '应用',
+  PROJECT: '工程',
+  EXTENSION_POINT: '扩展点',
+}
+
+export function productReferenceTypeLabel(refType: string | null | undefined): string {
+  if (!refType) return '引用'
+  return PRODUCT_REFERENCE_TYPE_LABELS[refType] ?? refType
+}
+
 export function applicationTypeLabel(type: string | null | undefined): string {
   return { PLATFORM: '平台应用', BUSINESS: '业务应用', CUSTOM: '定制应用' }[type ?? ''] ?? type ?? '—'
 }
@@ -160,6 +171,7 @@ export function knowledgeKindLabel(kind: string): string {
   const labels: Record<string, string> = {
     REQUIREMENT_FEATURE: '需求功能',
     BUSINESS_DOC: '业务文档',
+    MANUAL: '手工知识',
     CODE: '代码',
     REQUIREMENT_DESCRIPTION: '需求描述',
     REQUIREMENT_EXTRACTION: '需求提取',

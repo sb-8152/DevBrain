@@ -1331,6 +1331,52 @@ a {
   font-size: 11.5px;
 }
 
+.bdp-relationship {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bdp-legend {
+  margin-bottom: 8px;
+}
+
+.bdp-canvas-scroll {
+  overflow-x: auto;
+}
+
+.bdp-canvas {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+
+.bdp-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.admin-toolbar {
+  margin-bottom: 8px;
+}
+
+@media (max-width: 900px) {
+  .bdp-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.similar-live-box {
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: #fbfcff;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+}
+
 .similar-hint {
   margin-bottom: 10px;
   color: #98a2b3;

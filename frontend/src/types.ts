@@ -39,6 +39,39 @@ export interface SimilarRequirement {
   title: string
   similarity: number
   snippet: string
+  feature_id?: number | null
+  status?: string | null
+}
+
+export type ProductReferenceType = 'APPLICATION' | 'PROJECT' | 'EXTENSION_POINT'
+
+export interface ProductReferenceInput {
+  ref_type: ProductReferenceType
+  ref_id: number
+}
+
+export interface FeatureProductReference extends ProductReferenceInput {
+  id: number
+  label: string
+  parent_label: string
+}
+
+export interface ProductReferenceOptions {
+  applications: { id: number; name: string; type: string }[]
+  projects: {
+    id: number
+    name: string
+    application_id: number
+    application_name: string
+    application_type: string
+  }[]
+  extension_points: {
+    id: number
+    key: string
+    application_id: number
+    application_name: string
+    application_type: string
+  }[]
 }
 
 export interface FeatureBrief {
@@ -96,6 +129,7 @@ export interface Feature {
   created_at: string
   updated_at: string
   similar_requirements: SimilarRequirement[]
+  product_refs: FeatureProductReference[]
   instance: InstanceBrief | null
   writeback: Writeback | WritebackPreview | null
 }
@@ -254,9 +288,49 @@ export interface ApplicationInfo {
   name: string
   type: string
   description: string
-  depends_on: { application_id: number; application_name: string; kind: string }[]
-  extension_points: { key: string; description: string }[]
+  sort_order: number
+  depends_on: {
+    id: number
+    application_id: number
+    application_name: string
+    kind: string
+  }[]
+  extension_points: { id: number; key: string; description: string }[]
   projects: ProjectInfo[]
+}
+
+export interface ApplicationPayload {
+  name: string
+  type: string
+  description?: string
+  sort_order?: number
+}
+
+export interface ProjectPayload {
+  application_id?: number
+  name?: string
+  description?: string
+  language?: string
+  test_command?: string
+  default_branch?: string
+}
+
+export interface ExtensionPointPayload {
+  application_id?: number
+  key?: string
+  description?: string
+}
+
+export interface DependencyPayload {
+  source_application_id: number
+  target_application_id: number
+  kind?: string
+}
+
+export interface KnowledgeEntryPayload {
+  title?: string
+  content?: string
+  kind?: string
 }
 
 export interface ProductTree {
@@ -357,11 +431,13 @@ export interface FeatureCreateRequest {
   title: string
   description?: string
   code?: string
+  product_refs?: ProductReferenceInput[]
 }
 
 export interface FeaturePatchRequest {
   title?: string
   description?: string
+  product_refs?: ProductReferenceInput[]
 }
 
 export interface InstanceSettingsRequest {

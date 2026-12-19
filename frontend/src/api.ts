@@ -1,4 +1,11 @@
 import type {
+  ApplicationPayload,
+  DependencyPayload,
+  ExtensionPointPayload,
+  KnowledgeEntryPayload,
+  ProductReferenceOptions,
+  ProjectPayload,
+  SimilarRequirement,
   ConfirmRequest,
   ConfirmResponse,
   DashboardData,
@@ -112,6 +119,21 @@ export const api = {
     }),
   getWriteback: (featureId: number) =>
     request<Writeback>(`/requirement-hub/features/${featureId}/writeback`),
+  listProductRefOptions: () =>
+    request<ProductReferenceOptions>('/requirement-hub/product-ref-options'),
+  getSimilarSuggestions: (
+    q: string,
+    excludeFeatureCode?: string,
+    limit = 5,
+  ) => {
+    const params = new URLSearchParams()
+    params.set('q', q)
+    if (excludeFeatureCode) params.set('exclude_feature_code', excludeFeatureCode)
+    params.set('limit', String(limit))
+    return request<SimilarRequirement[]>(
+      `/requirement-hub/similar-suggestions?${params.toString()}`,
+    )
+  },
 
   listInstances: () => request<InstanceSummary[]>('/instances'),
   getInstance: (instanceId: number) => request<InstanceDetail>(`/instances/${instanceId}`),
@@ -154,6 +176,56 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getProductTree: (regionId: number) => request<ProductTree>(`/regions/${regionId}/product-tree`),
+
+  createApplication: (payload: ApplicationPayload) =>
+    request<ProductTree>('/product-tree/applications', json(payload)),
+  updateApplication: (applicationId: number, payload: ApplicationPayload) =>
+    request<ProductTree>(`/product-tree/applications/${applicationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteApplication: (applicationId: number) =>
+    request<ProductTree>(`/product-tree/applications/${applicationId}`, {
+      method: 'DELETE',
+    }),
+  createProject: (payload: ProjectPayload) =>
+    request<ProductTree>('/product-tree/projects', json(payload)),
+  updateProject: (projectId: number, payload: ProjectPayload) =>
+    request<ProductTree>(`/product-tree/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteProject: (projectId: number) =>
+    request<ProductTree>(`/product-tree/projects/${projectId}`, { method: 'DELETE' }),
+  createExtensionPoint: (payload: ExtensionPointPayload) =>
+    request<ProductTree>('/product-tree/extension-points', json(payload)),
+  updateExtensionPoint: (extensionId: number, payload: ExtensionPointPayload) =>
+    request<ProductTree>(`/product-tree/extension-points/${extensionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteExtensionPoint: (extensionId: number) =>
+    request<ProductTree>(`/product-tree/extension-points/${extensionId}`, {
+      method: 'DELETE',
+    }),
+  createDependency: (payload: DependencyPayload) =>
+    request<ProductTree>('/product-tree/dependencies', json(payload)),
+  deleteDependency: (dependencyId: number) =>
+    request<ProductTree>(`/product-tree/dependencies/${dependencyId}`, {
+      method: 'DELETE',
+    }),
+
+  createKnowledgeEntry: (payload: KnowledgeEntryPayload) =>
+    request<KnowledgeEntry>('/knowledge/entries', json(payload)),
+  updateKnowledgeEntry: (entryId: number, payload: KnowledgeEntryPayload) =>
+    request<KnowledgeEntry>(`/knowledge/entries/${entryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteKnowledgeEntry: (entryId: number) =>
+    request<{ deleted: boolean; id: number }>(`/knowledge/entries/${entryId}`, {
+      method: 'DELETE',
+    }),
 }
 
 export function apiErrorMessage(error: unknown): string {
