@@ -964,6 +964,23 @@ a {
   gap: 6px;
 }
 
+.package-alert {
+  margin: 8px 0;
+}
+
+.autofix-attempts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.autofix-attempt {
+  padding: 10px 12px;
+  background: #fffaf1;
+  border: 1px solid #fde8c4;
+  border-radius: 10px;
+}
+
 .finding-alert {
   margin-bottom: 8px;
 }

@@ -419,6 +419,10 @@ function CodeDevView({ data }: { data: AnyRecord }) {
       {data.notes ? <Alert type="info" showIcon message={String(data.notes)} /> : null}
       {projects.map((project) => {
         const tests = (project.tests ?? {}) as AnyRecord
+        const autofix = (project.autofix ?? {}) as AnyRecord
+        const attempts = (autofix.attempts ?? []) as AnyRecord[]
+        const sandboxMode = String(tests.mode ?? '')
+        const sandboxDegraded = Boolean(tests.degraded)
         return (
           <div className="code-project" key={String(project.project_name)}>
             <div className="code-project-head">
@@ -429,6 +433,11 @@ function CodeDevView({ data }: { data: AnyRecord }) {
                   {project.pushed ? '已自动推送' : '推送失败'}
                 </Tag>
                 <StatusTag status={String(tests.status ?? 'UNKNOWN')} />
+                {sandboxMode === 'docker' ? <Tag color="purple">Docker 沙箱</Tag> : null}
+                {sandboxDegraded ? <Tag color="gold">本地回退</Tag> : null}
+                {attempts.length ? (
+                  <Tag color="volcano">自动修复 ×{attempts.length}</Tag>
+                ) : null}
               </Space>
             </div>
             <div className="code-project-meta">
@@ -444,6 +453,22 @@ function CodeDevView({ data }: { data: AnyRecord }) {
               </span>
             </div>
             <div className="muted">{String(project.summary ?? '')}</div>
+            {sandboxDegraded ? (
+              <Alert
+                className="package-alert"
+                type="warning"
+                showIcon
+                message={String(tests.reason || 'Docker 沙箱不可用，已降级到本地测试')}
+              />
+            ) : null}
+            {!attempts.length &&
+            autofix.enabled &&
+            autofix.skipped_reason &&
+            sandboxMode === 'docker' ? (
+              <div className="soft-note">
+                自动修复未执行：{String(autofix.skipped_reason)}
+              </div>
+            ) : null}
             <Section title="改动文件">
               <div className="changed-files">
                 {(project.changed_files ?? []).map((file: AnyRecord) => (
@@ -482,6 +507,44 @@ function CodeDevView({ data }: { data: AnyRecord }) {
                           <pre className="prompt-box error-box">{String(tests.stderr)}</pre>
                         ) : null}
                       </>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
+            {attempts.length ? (
+              <Collapse
+                className="artifact-collapse"
+                items={[
+                  {
+                    key: 'autofix',
+                    label: `查看自动修复尝试（${attempts.length} 次）`,
+                    children: (
+                      <div className="autofix-attempts">
+                        {attempts.map((attempt, index) => {
+                          const tokens = (attempt.tokens ?? {}) as AnyRecord
+                          return (
+                            <div className="autofix-attempt" key={index}>
+                              <Space size={6} wrap>
+                                <Typography.Text strong>
+                                  第 {String(attempt.attempt)} 次
+                                </Typography.Text>
+                                <Tag>{String(attempt.failure_class ?? '')}</Tag>
+                                <StatusTag status={String(attempt.test_status ?? '')} />
+                                <span className="muted">
+                                  {formatTokens(tokens.total_tokens)} tokens ·{' '}
+                                  {formatDuration(attempt.duration_ms)}
+                                </span>
+                              </Space>
+                              {attempt.summary || attempt.error ? (
+                                <div className="soft-note">
+                                  {String(attempt.summary || attempt.error)}
+                                </div>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
                     ),
                   },
                 ]}
