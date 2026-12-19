@@ -141,6 +141,23 @@ class RequirementFeature(Base):
     )
 
 
+class FeatureProductReference(Base):
+    __tablename__ = "feature_product_references"
+    __table_args__ = (
+        UniqueConstraint("feature_id", "ref_type", "ref_id", name="uq_feature_product_ref"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feature_id: Mapped[int] = mapped_column(
+        ForeignKey("requirement_features.id", ondelete="CASCADE"), index=True
+    )
+    ref_type: Mapped[str] = mapped_column(String(32))
+    ref_id: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(300))
+    parent_label: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class AgentInstance(Base):
     __tablename__ = "agent_instances"
 

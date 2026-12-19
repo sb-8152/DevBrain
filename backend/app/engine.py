@@ -17,6 +17,7 @@ from . import (
     gitops,
     knowledge,
     llm,
+    product_context,
     retrieval,
     review as review_module,
     review_graph,
@@ -520,7 +521,11 @@ def _similar_tool(
         except Exception as exc:
             hybrid_reason = f"hybrid similar search failed, using lexical fallback: {exc}"
     items = knowledge.search_similar_requirements(
-        db, query, exclude_feature_code=exclude_feature_code, limit=limit
+        db,
+        query,
+        exclude_feature_code=exclude_feature_code,
+        limit=limit,
+        region_id=run.instance.region_id,
     )
     duration = int((time.perf_counter() - started) * 1000)
     payload: dict = {"items": items}
@@ -770,7 +775,11 @@ def _build_extraction_user(
     docs: list[dict],
     code_items: list[dict],
     feedback: str | None,
+    product_refs_text: str = "",
 ) -> str:
+    refs_section = (
+        f"\n## 需求显式引用的产品树\n{product_refs_text}\n" if product_refs_text else ""
+    )
     return f"""## 任务
 执行【需求提取】。判断需求属于业务功能还是平台功能、属于定制应用还是平台，识别受影响的工程、接口、业务知识、相似需求、验收标准与风险。
 
@@ -782,7 +791,7 @@ def _build_extraction_user(
 
 ## 产品树
 {tree_text}
-
+{refs_section}
 ## 需求功能
 - 编号：{feature.code}
 - 标题：{feature.title}
@@ -816,7 +825,11 @@ def _build_design_user(
     code_items: list[dict],
     preferred_option_id: str | None,
     feedback: str | None,
+    product_refs_text: str = "",
 ) -> str:
+    refs_section = (
+        f"\n## 需求显式引用的产品树\n{product_refs_text}\n" if product_refs_text else ""
+    )
     preference = ""
     if preferred_option_id:
         preference = (
@@ -845,7 +858,7 @@ def _build_design_user(
 
 ## 产品树
 {tree_text}
-
+{refs_section}
 ## 业务文档
 {_prompt_items(docs)}
 
@@ -2116,8 +2129,16 @@ def _stage_requirement_extraction(
         "你正在执行【需求提取】阶段。请严格区分业务功能与平台功能、定制应用与平台应用，"
         "并基于产品树与代码证据判断影响面。"
     )
+    product_refs_text = product_context.reference_prompt_text(db, feature)
     user = _build_extraction_user(
-        feature, requirement_text, tree_text, similar, docs, code_items, run.feedback
+        feature,
+        requirement_text,
+        tree_text,
+        similar,
+        docs,
+        code_items,
+        run.feedback,
+        product_refs_text,
     )
     output = _run_agent_step(
         db,
@@ -2227,6 +2248,7 @@ def _stage_solution_design(
         code_items,
         preferred,
         run.feedback,
+        product_context.reference_prompt_text(db, feature),
     )
     output = _run_agent_step(
         db,

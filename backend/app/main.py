@@ -11,11 +11,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from . import (
+    catalog,
     code_index,
     config,
     knowledge,
     llm,
     permissions,
+    product_context,
     retrieval,
     runtimes,
     sandbox,
@@ -43,12 +45,22 @@ from .models import (
     RequirementFeature,
     StageRun,
     User,
+    utcnow,
 )
 from .schemas import (
+    ApplicationCreate,
+    ApplicationUpdate,
     ConfirmRequest,
+    DependencyCreate,
+    ExtensionPointCreate,
+    ExtensionPointUpdate,
     FeatureCreate,
     FeaturePatch,
     InstanceSettingsUpdate,
+    KnowledgeEntryCreate,
+    KnowledgeEntryUpdate,
+    ProjectCreate,
+    ProjectUpdate,
     RejectRequest,
     RequirementDescriptionUpdate,
     RuntimeModelSetting,
@@ -77,7 +89,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="DevBrain", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="DevBrain", version="1.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -146,6 +158,21 @@ def _get_run(db: Session, run_id: int, user: User) -> StageRun:
     return run
 
 
+def _require_product_admin(user: User) -> None:
+    if not permissions.can_view_product_tree(user):
+        raise HTTPException(status_code=403, detail="产品树维护仅研发空间可用")
+
+
+def _catalog_result(db: Session, user: User, action):
+    try:
+        action()
+    except catalog.CatalogError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.commit()
+    return tree_module.get_tree(db, user.region_id)
+
+
 def _next_feature_code(db: Session, region_id: int) -> str:
     features = db.query(RequirementFeature).filter_by(region_id=region_id).all()
     numbers: list[int] = []
@@ -167,7 +194,7 @@ def health(db: Session = Depends(get_db)) -> dict:
     return {
         "status": "ok",
         "service": "DevBrain",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "seeded": region_count > 0,
         "default_runtime": runtime_key,
         "default_model": model_key,
@@ -203,6 +230,151 @@ def product_tree(
     return tree_module.get_tree(db, region_id)
 
 
+@app.post("/api/product-tree/applications")
+def create_application_admin(
+    payload: ApplicationCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.create_application(db, user.region_id, payload)
+    )
+
+
+@app.patch("/api/product-tree/applications/{application_id}")
+def update_application_admin(
+    application_id: int,
+    payload: ApplicationUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db,
+        user,
+        lambda: catalog.update_application(
+            db, user.region_id, application_id, payload
+        ),
+    )
+
+
+@app.delete("/api/product-tree/applications/{application_id}")
+def delete_application_admin(
+    application_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.delete_application(db, user.region_id, application_id)
+    )
+
+
+@app.post("/api/product-tree/projects")
+def create_project_admin(
+    payload: ProjectCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.create_project(db, user.region_id, payload)
+    )
+
+
+@app.patch("/api/product-tree/projects/{project_id}")
+def update_project_admin(
+    project_id: int,
+    payload: ProjectUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.update_project(db, user.region_id, project_id, payload)
+    )
+
+
+@app.delete("/api/product-tree/projects/{project_id}")
+def delete_project_admin(
+    project_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.delete_project(db, user.region_id, project_id)
+    )
+
+
+@app.post("/api/product-tree/extension-points")
+def create_extension_admin(
+    payload: ExtensionPointCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.create_extension_point(db, user.region_id, payload)
+    )
+
+
+@app.patch("/api/product-tree/extension-points/{extension_id}")
+def update_extension_admin(
+    extension_id: int,
+    payload: ExtensionPointUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db,
+        user,
+        lambda: catalog.update_extension_point(
+            db, user.region_id, extension_id, payload
+        ),
+    )
+
+
+@app.delete("/api/product-tree/extension-points/{extension_id}")
+def delete_extension_admin(
+    extension_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db,
+        user,
+        lambda: catalog.delete_extension_point(db, user.region_id, extension_id),
+    )
+
+
+@app.post("/api/product-tree/dependencies")
+def create_dependency_admin(
+    payload: DependencyCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.create_dependency(db, user.region_id, payload)
+    )
+
+
+@app.delete("/api/product-tree/dependencies/{dependency_id}")
+def delete_dependency_admin(
+    dependency_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_product_admin(user)
+    return _catalog_result(
+        db, user, lambda: catalog.delete_dependency(db, user.region_id, dependency_id)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Requirement Hub
 # ---------------------------------------------------------------------------
@@ -219,6 +391,63 @@ def list_features(
     return [serializers.serialize_feature(db, feature, user, detail=False) for feature in features]
 
 
+@app.get("/api/requirement-hub/product-ref-options")
+def product_ref_options(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Minimal names-only catalog for structured references in requirements.
+
+    The full product tree (dependencies, test commands, BDP view and maintenance)
+    remains R&D-only; Delivery can use this catalog while authoring.
+    """
+    return product_context.options(db, user.region_id)
+
+
+@app.get("/api/requirement-hub/similar-suggestions")
+def similar_suggestions(
+    q: str = "",
+    exclude_feature_code: str | None = None,
+    limit: int = 5,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    query = q.strip()
+    if len(query) < 2:
+        return []
+    similar = knowledge.search_similar_requirements(
+        db,
+        query,
+        exclude_feature_code=exclude_feature_code or None,
+        limit=max(1, min(limit, 8)),
+        region_id=user.region_id,
+    )
+    codes = [item.get("feature_code") for item in similar]
+    feature_rows = (
+        db.query(RequirementFeature)
+        .filter(
+            RequirementFeature.region_id == user.region_id,
+            RequirementFeature.code.in_(codes),
+        )
+        .all()
+        if codes
+        else []
+    )
+    by_code = {feature.code: feature for feature in feature_rows}
+    return [
+        {
+            **item,
+            "feature_id": by_code[item["feature_code"]].id
+            if item.get("feature_code") in by_code
+            else None,
+            "status": by_code[item["feature_code"]].status
+            if item.get("feature_code") in by_code
+            else None,
+        }
+        for item in similar
+    ]
+
+
 @app.post("/api/requirement-hub/features")
 def create_feature(
     payload: FeatureCreate,
@@ -233,6 +462,12 @@ def create_feature(
     code = (payload.code or "").strip() or _next_feature_code(db, user.region_id)
     if db.query(RequirementFeature).filter_by(code=code).first() is not None:
         raise HTTPException(status_code=409, detail=f"需求编号已存在：{code}")
+    try:
+        references = product_context.resolve_references(
+            db, user.region_id, payload.product_refs
+        )
+    except product_context.ProductReferenceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     feature = RequirementFeature(
         code=code,
         title=title,
@@ -243,6 +478,7 @@ def create_feature(
     )
     db.add(feature)
     db.flush()
+    product_context.replace_references(db, feature, references)
     knowledge.index_requirement_feature(db, feature)
     db.commit()
     db.refresh(feature)
@@ -284,6 +520,15 @@ def patch_feature(
         feature.title = title
     if payload.description is not None:
         feature.description = payload.description
+    if payload.product_refs is not None:
+        try:
+            references = product_context.resolve_references(
+                db, user.region_id, payload.product_refs
+            )
+        except product_context.ProductReferenceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        product_context.replace_references(db, feature, references)
+        feature.updated_at = utcnow()
     knowledge.index_requirement_feature(db, feature)
     db.commit()
     db.refresh(feature)
@@ -542,6 +787,75 @@ def search_knowledge_hybrid(
         limit=max(1, min(limit, 50)),
     )
     return response.public()
+
+
+@app.post("/api/knowledge/entries")
+def create_knowledge_entry(
+    payload: KnowledgeEntryCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="知识资产维护仅研发空间可用")
+    try:
+        entry = knowledge.create_manual_entry(
+            db,
+            region_id=user.region_id,
+            title=payload.title,
+            content=payload.content,
+            kind=payload.kind,
+        )
+    except knowledge.KnowledgeAdminError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.commit()
+    db.refresh(entry)
+    return serializers.serialize_knowledge_entry(entry)
+
+
+@app.patch("/api/knowledge/entries/{entry_id}")
+def update_knowledge_entry(
+    entry_id: int,
+    payload: KnowledgeEntryUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="知识资产维护仅研发空间可用")
+    try:
+        entry = knowledge.update_manual_entry(
+            db,
+            region_id=user.region_id,
+            entry_id=entry_id,
+            title=payload.title,
+            content=payload.content,
+            kind=payload.kind,
+        )
+    except knowledge.KnowledgeAdminError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.commit()
+    db.refresh(entry)
+    return serializers.serialize_knowledge_entry(entry)
+
+
+@app.delete("/api/knowledge/entries/{entry_id}")
+def delete_knowledge_entry(
+    entry_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not permissions.can_view_knowledge(user):
+        raise HTTPException(status_code=403, detail="知识资产维护仅研发空间可用")
+    try:
+        knowledge.delete_manual_entry(
+            db, region_id=user.region_id, entry_id=entry_id
+        )
+    except knowledge.KnowledgeAdminError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.commit()
+    return {"deleted": True, "id": entry_id}
 
 
 @app.get("/api/retrieval/status")

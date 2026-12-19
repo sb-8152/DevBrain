@@ -61,12 +61,13 @@ def get_tree(db: Session, region_id: int) -> dict:
     ext_by_app: dict[int, list[dict]] = {}
     for ext in exts:
         ext_by_app.setdefault(ext.application_id, []).append(
-            {"key": ext.key, "description": ext.description}
+            {"id": ext.id, "key": ext.key, "description": ext.description}
         )
     dep_by_app: dict[int, list[dict]] = {}
     for dep in deps:
         dep_by_app.setdefault(dep.source_application_id, []).append(
             {
+                "id": dep.id,
                 "application_id": dep.target_application_id,
                 "application_name": app_name.get(dep.target_application_id, ""),
                 "kind": dep.kind,
@@ -77,9 +78,11 @@ def get_tree(db: Session, region_id: int) -> dict:
         applications.append(
             {
                 "id": app.id,
+                "id": app.id,
                 "name": app.name,
                 "type": app.type,
                 "description": app.description,
+                "sort_order": app.sort_order,
                 "depends_on": dep_by_app.get(app.id, []),
                 "extension_points": ext_by_app.get(app.id, []),
                 "projects": projects_by_app.get(app.id, []),

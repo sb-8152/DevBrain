@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from . import knowledge, permissions
+from . import knowledge, permissions, product_context
 from .enums import (
     STAGES,
     STAGE_DESCRIPTIONS,
@@ -294,7 +294,11 @@ def serialize_feature(
 ) -> dict:
     query = (feature.title or "") + "\n" + (feature.description or "")
     similar = knowledge.search_similar_requirements(
-        db, query, exclude_feature_code=feature.code, limit=5
+        db,
+        query,
+        exclude_feature_code=feature.code,
+        limit=5,
+        region_id=feature.region_id,
     )
     writeback = _writeback_for(db, feature.id)
     data: dict[str, Any] = {
@@ -307,6 +311,7 @@ def serialize_feature(
         "created_by": _user_brief(feature.created_by),
         "created_at": _dt(feature.created_at),
         "updated_at": _dt(feature.updated_at),
+        "product_refs": product_context.serialize_references(db, feature.id),
         "similar_requirements": similar,
         "instance": (
             serialize_instance_brief(feature.instance, user) if feature.instance else None

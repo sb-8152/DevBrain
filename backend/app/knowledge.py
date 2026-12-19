@@ -8,13 +8,20 @@ from __future__ import annotations
 
 import math
 import re
+import uuid
 from collections import Counter
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import KnowledgeEntry, Project, RequirementFeature
+from .models import EmbeddingVector, KnowledgeEntry, Project, RequirementFeature
+
+EDITABLE_KNOWLEDGE_KINDS = {"BUSINESS_DOC", "MANUAL"}
+
+
+class KnowledgeAdminError(ValueError):
+    pass
 
 _ASCII_RE = re.compile(r"[a-z0-9][a-z0-9_\-]+", re.IGNORECASE)
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
@@ -52,10 +59,13 @@ def search_knowledge(
     *,
     kinds: list[str] | None = None,
     limit: int = 6,
+    region_id: int | None = None,
 ) -> list[tuple[float, KnowledgeEntry]]:
     q = db.query(KnowledgeEntry)
     if kinds:
         q = q.filter(KnowledgeEntry.kind.in_(kinds))
+    if region_id is not None:
+        q = q.filter(KnowledgeEntry.region_id == region_id)
     entries = q.all()
     if not entries:
         return []
@@ -98,9 +108,14 @@ def search_similar_requirements(
     *,
     exclude_feature_code: str | None = None,
     limit: int = 5,
+    region_id: int | None = None,
 ) -> list[dict]:
     scored = search_knowledge(
-        db, query, kinds=["REQUIREMENT_FEATURE"], limit=max(limit + 5, 12)
+        db,
+        query,
+        kinds=["REQUIREMENT_FEATURE"],
+        limit=max(limit + 5, 12),
+        region_id=region_id,
     )
     filtered: list[tuple[float, KnowledgeEntry]] = []
     for score, entry in scored:
@@ -239,6 +254,83 @@ def index_code_files(db: Session, region_id: int, projects: list[Project]) -> in
             )
             count += 1
     return count
+
+
+def create_manual_entry(
+    db: Session, *, region_id: int, title: str, content: str, kind: str
+) -> KnowledgeEntry:
+    clean_title = (title or "").strip()
+    clean_content = (content or "").strip()
+    if not clean_title:
+        raise KnowledgeAdminError("知识标题不能为空")
+    if not clean_content:
+        raise KnowledgeAdminError("知识内容不能为空")
+    if kind not in EDITABLE_KNOWLEDGE_KINDS:
+        raise KnowledgeAdminError("只能新增业务文档或手工知识")
+    return upsert_knowledge(
+        db,
+        kind=kind,
+        title=clean_title,
+        content=clean_content,
+        source_type="MANUAL",
+        source_id=f"manual-{uuid.uuid4().hex[:16]}",
+        region_id=region_id,
+        extra={"manual": True},
+    )
+
+
+def _editable_entry(db: Session, region_id: int, entry_id: int) -> KnowledgeEntry:
+    entry = db.query(KnowledgeEntry).filter_by(id=entry_id, region_id=region_id).one_or_none()
+    if entry is None:
+        raise KnowledgeAdminError("知识条目不存在或不属于当前大区")
+    if entry.kind not in EDITABLE_KNOWLEDGE_KINDS or entry.source_type not in {
+        "MANUAL",
+        "BUSINESS_DOC",
+    }:
+        raise KnowledgeAdminError("该知识类型由需求、代码或阶段产物生成，不能在此维护")
+    return entry
+
+
+def update_manual_entry(
+    db: Session,
+    *,
+    region_id: int,
+    entry_id: int,
+    title: str | None = None,
+    content: str | None = None,
+    kind: str | None = None,
+) -> KnowledgeEntry:
+    entry = _editable_entry(db, region_id, entry_id)
+    if title is not None:
+        clean_title = title.strip()
+        if not clean_title:
+            raise KnowledgeAdminError("知识标题不能为空")
+        entry.title = clean_title
+    if content is not None:
+        clean_content = content.strip()
+        if not clean_content:
+            raise KnowledgeAdminError("知识内容不能为空")
+        entry.content = clean_content
+    if kind is not None:
+        if kind not in EDITABLE_KNOWLEDGE_KINDS:
+            raise KnowledgeAdminError("只能使用业务文档或手工知识类型")
+        entry.kind = kind
+    db.query(EmbeddingVector).filter(
+        EmbeddingVector.target_type == "KNOWLEDGE",
+        EmbeddingVector.target_id == entry.id,
+    ).delete(synchronize_session=False)
+    db.flush()
+    return entry
+
+
+def delete_manual_entry(db: Session, *, region_id: int, entry_id: int) -> None:
+    entry = _editable_entry(db, region_id, entry_id)
+    db.query(EmbeddingVector).filter(
+        EmbeddingVector.target_type == "KNOWLEDGE",
+        EmbeddingVector.target_id == entry.id,
+    ).delete(synchronize_session=False)
+    db.delete(entry)
+    db.flush()
 
 
 def index_project_paths(db: Session, project: Project, relative_paths: list[str]) -> int:

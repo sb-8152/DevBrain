@@ -134,10 +134,16 @@ class TestPlanOutput(StrictModel):
 # ---------------------------------------------------------------------------
 # API request bodies
 # ---------------------------------------------------------------------------
+class ProductReferenceInput(BaseModel):
+    ref_type: Literal["APPLICATION", "PROJECT", "EXTENSION_POINT"]
+    ref_id: int
+
+
 class FeatureCreate(BaseModel):
     title: str
     description: str = ""
     code: str | None = None
+    product_refs: list[ProductReferenceInput] = Field(default_factory=list)
 
 
 class RequirementDescriptionUpdate(BaseModel):
@@ -174,3 +180,63 @@ class InstanceSettingsUpdate(BaseModel):
 class FeaturePatch(BaseModel):
     title: str | None = None
     description: str | None = None
+    product_refs: list[ProductReferenceInput] | None = None
+
+
+class ApplicationCreate(BaseModel):
+    name: str
+    type: Literal["PLATFORM", "BUSINESS", "CUSTOM"]
+    description: str = ""
+    sort_order: int = 0
+
+
+class ApplicationUpdate(BaseModel):
+    name: str | None = None
+    type: Literal["PLATFORM", "BUSINESS", "CUSTOM"] | None = None
+    description: str | None = None
+    sort_order: int | None = None
+
+
+class ProjectCreate(BaseModel):
+    application_id: int
+    name: str
+    description: str = ""
+    language: str = "python"
+    test_command: str = ""
+    default_branch: str = "main"
+
+
+class ProjectUpdate(BaseModel):
+    description: str | None = None
+    language: str | None = None
+    test_command: str | None = None
+    default_branch: str | None = None
+
+
+class ExtensionPointCreate(BaseModel):
+    application_id: int
+    key: str
+    description: str = ""
+
+
+class ExtensionPointUpdate(BaseModel):
+    key: str | None = None
+    description: str | None = None
+
+
+class DependencyCreate(BaseModel):
+    source_application_id: int
+    target_application_id: int
+    kind: str = "DEPENDS_ON"
+
+
+class KnowledgeEntryCreate(BaseModel):
+    title: str
+    content: str
+    kind: Literal["BUSINESS_DOC", "MANUAL"] = "BUSINESS_DOC"
+
+
+class KnowledgeEntryUpdate(BaseModel):
+    title: str | None = None
+    content: str | None = None
+    kind: Literal["BUSINESS_DOC", "MANUAL"] | None = None
